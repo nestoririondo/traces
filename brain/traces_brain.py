@@ -29,6 +29,7 @@ USER = os.environ.get("TRACES_USER", "")      # OwnTracks user/device; empty = t
 DEVICE = os.environ.get("TRACES_DEVICE", "")
 TZ = ZoneInfo(os.environ.get("TRACES_TZ") or os.environ.get("TZ") or "UTC")
 VIEWER_URL = os.environ.get("TRACES_URL", "").rstrip("/")
+LANG = os.environ.get("TRACES_LANG", "en")   # language of OpenStreetMap names, e.g. "de,en"
 LOOKUP = os.environ.get("TRACES_LOOKUP", "1").lower() not in ("0", "false", "no", "off")  # OpenStreetMap names  # for "open on the map" links in the notes
 STAY_RADIUS = 120        # m: points closer than this belong to the same stop
 STAY_MIN = 8 * 60        # s: shortest stop that counts
@@ -399,7 +400,7 @@ def osm_lookup(lat, lon):
     q = urllib.parse.urlencode({"format": "jsonv2", "lat": f"{lat:.6f}", "lon": f"{lon:.6f}",
                                 "zoom": 18, "addressdetails": 1})
     req = urllib.request.Request("https://nominatim.openstreetmap.org/reverse?" + q,
-                                 headers={"User-Agent": UA, "Accept-Language": "de,en"})
+                                 headers={"User-Agent": UA, "Accept-Language": LANG})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.load(r)
 

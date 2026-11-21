@@ -3,18 +3,16 @@
 services:
   recorder:
     image: owntracks/recorder
-    container_name: traces-recorder
     restart: unless-stopped
     environment:
       - OTR_PORT=0                 # no MQTT: the phone posts over HTTP
       - OTR_LMDBSIZE=104857600
     volumes:
-      - ./data/config:/config
-      - ./data/store:/store
+      - ${TRACES_DATA_DIR:-./data}/config:/config
+      - ${TRACES_DATA_DIR:-./data}/store:/store
 
   brain:
     image: python:3.13-alpine
-    container_name: traces-brain
     restart: unless-stopped
     user: "${TRACES_UID:-1000}:${TRACES_GID:-1000}"
     command: ["python3", "-u", "/app/brain/traces_api.py"]
@@ -25,14 +23,14 @@ services:
       - TRACES_DEVICE=${TRACES_DEVICE:-}
       - TRACES_URL=${TRACES_URL:-}
       - TRACES_LOOKUP=${TRACES_LOOKUP:-1}
+      - TRACES_LANG=${TRACES_LANG:-en}
     volumes:
       - ./brain:/app/brain:ro
-      - ./data:/data
+      - ${TRACES_DATA_DIR:-./data}:/data
       - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
 
   viewer:
     image: caddy:2-alpine
-    container_name: traces-viewer
     restart: unless-stopped
     ports:
       - "${TRACES_BIND:-127.0.0.1}:${TRACES_PORT:-8084}:80"
