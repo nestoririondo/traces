@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""
+traces_api.py — small service that runs next to the Traces page.
+
+  GET  /month?m=2026-11  → stops, trips, gaps and points of that month, worked out by
+                           traces_brain.py (the page only draws this, it doesn't analyse)
+  POST /names  {"lat":…, "lon":…, "name":"Work"}  → saves your name for that place
+               in my-places.json (empty name = back to the automatic name),
+               rewrites the notes and returns the new places.json
+  GET  /names  → your own names (my-places.json)
+  GET  /regions.otrw  → your named places as OwnTracks regions (open it on the phone)
+  POST /trips  {"start":…, "end":…, "mode":"metro"}  → corrects how you moved on that leg
+               (saved in my-trips.json; empty mode = back to the automatic guess)
+
+It also runs traces_brain.py every 30 minutes (notes + OpenStreetMap names), so no cron job
+is needed. Only reachable inside Docker's network, through the viewer at /brain/….
+"""
+import json, math, os, re, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0, str(Path(__file__).parent))
+import traces_brain as brain  # noqa: E402
+
+MANUAL = brain.MANUAL
+PLACES = brain.OUT_PLACES
+EVERY = int(os.environ.get("TRACES_EVERY", 1800))
+lock = threading.Lock()
+cache = {"sig": None, "R": None}
+
+
+def hav(a, b):
+    return brain.hav(a, b)
+
+
+def signature():
+    """Changes when new points arrive, a name changes, or a minute passes (ongoing stops)."""
+    files = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(brain.store().glob("*.rec"))]
+    m = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in (MANUAL, brain.TRIPS))
+    s = brain.STATE.stat().st_mtime_ns if brain.STATE.exists() else 0
+    return (tuple(files), m, s, int(time.time() // 60))
+
+
+def analysis():
+    with lock:
+        sig = signature()
+        if cache["sig"] != sig:
+            cache["R"], cache["sig"] = brain.compute(lookup=False), signature()
+        return cache["R"]
+
+
+def run_brain(lookup=True):
+    with lock:
+        R = brain.run(lookup=lookup)
+        cache["R"], cache["sig"] = R, signature()
+
+
+def every_30_min():
+    while True:
+        try:
+            run_brain()
+        except Exception as e:
+            print("brain run failed:", e, flush=True)
+        time.sleep(EVERY)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, code, body):
+        b = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        path = u.path.rstrip("/")
+        if path == "/names":
+            return self.send(200, MANUAL.read_text(encoding="utf-8") if MANUAL.exists() else "[]")
+        if path == "/regions.otrw":
+            R = analysis()
+            b = json.dumps(brain.regions_json(R) if R else {"_type": "waypoints", "waypoints": []},
+                           ensure_ascii=False, indent=1).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Disposition", 'attachment; filename="traces-regions.otrw"')
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            return self.wfile.write(b)
+        if path == "/month":
+            mk = (parse_qs(u.query).get("m") or [""])[0]
+            if not re.fullmatch(r"\d{4}-\d{2}", mk):
+                return self.send(400, '{"error":"use ?m=YYYY-MM"}')
+            try:
+                R = analysis()
+                if R is None:
+                    return self.send(200, json.dumps({"month": mk, "months": [], "days": {}, "places": {}}))
+                return self.send(200, json.dumps(brain.month_json(R, mk), ensure_ascii=False, separators=(",", ":")))
+            except Exception as e:
+                print("month failed:", repr(e), flush=True)
+                return self.send(500, json.dumps({"error": str(e)}))
+        self.send(404, '{"error":"not found"}')
+
+    def read_json(self):
+        n = int(self.headers.get("Content-Length", 0))
+        if n > 4096:
+            raise ValueError("request too big")
+        return json.loads(self.rfile.read(n))
+
+    def post_trip(self):
+        try:
+            d = self.read_json()
+            start, end, mode = int(d["start"]), int(d["end"]), str(d.get("mode") or "")
+            if end <= start or (mode and mode not in brain.MODES):
+                raise ValueError("need start < end and mode in " + ", ".join(brain.MODES))
+        except Exception as e:
+            return self.send(400, json.dumps({"error": f"bad request: {e}"}))
+        with lock:
+            T = brain.TRIPS
+            items = json.loads(T.read_text(encoding="utf-8")) if T.exists() else []
+            # drop older corrections that mostly cover this leg
+            items = [f for f in items if min(f["end"], end) - max(f["start"], start) < (end - start) / 2]
+            if mode:
+                items.append({"start": start, "end": end, "mode": mode})
+            tmp = T.with_suffix(".tmp")
+            tmp.write_text(json.dumps(sorted(items, key=lambda f: f["start"]), indent=1), encoding="utf-8")
+            tmp.replace(T)
+        print(f"trip {start}-{end} → {mode or '(automatic)'}", flush=True)
+        threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()  # notes, in the background
+        return self.send(200, '{"ok":true}')
+
+    def do_POST(self):
+        if self.path.rstrip("/") == "/trips":
+            return self.post_trip()
+        if self.path.rstrip("/") != "/names":
+            return self.send(404, '{"error":"not found"}')
+        try:
+            d = self.read_json()
+            lat, lon = float(d["lat"]), float(d["lon"])
+            name = " ".join(str(d.get("name", "")).split())[:60]
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError("coordinates out of range")
+        except Exception as e:
+            return self.send(400, json.dumps({"error": f"bad request: {e}"}))
+        try:
+            with lock:
+                items = json.loads(MANUAL.read_text(encoding="utf-8")) if MANUAL.exists() else []
+                here = {"lat": lat, "lon": lon}
+                items = [m for m in items if hav(m, here) >= m.get("r", 150)]  # drop old name for this spot
+                if name:
+                    items.append({"name": name, "lat": round(lat, 6), "lon": round(lon, 6), "r": 150})
+                tmp = MANUAL.with_suffix(".tmp")
+                tmp.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+                tmp.replace(MANUAL)  # atomic: never a half-written file
+            print(f"named {lat:.5f},{lon:.5f} → {name or '(automatic)'}", flush=True)
+            run_brain(lookup=False)  # fast; the 30-minute run does the OpenStreetMap lookups
+            return self.send(200, PLACES.read_text(encoding="utf-8") if PLACES.exists() else "[]")
+        except Exception as e:
+            return self.send(500, json.dumps({"error": str(e)}))
+
+    def log_message(self, fmt, *args):  # keep the log to the useful lines
+        pass
+
+
+if __name__ == "__main__":
+    threading.Thread(target=every_30_min, daemon=True).start()
+    port = int(os.environ.get("TRACES_PORT", 8090))
+    print(f"traces api on :{port}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Traces</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" id="themeColor" content="#0f172a">
+<script>/* apply the saved theme before anything is drawn (no flash) */
+try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') document.documentElement.dataset.theme=t; }catch(e){}
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Traces">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root{
+    --ink:#0f172a; --muted:#64748b; --faint:#cbd5e1; --line:#e2e8f0;
+    --glass:rgba(255,255,255,.82); --glass-edge:rgba(255,255,255,.6); --solid:#fff;
+    --card:rgba(255,255,255,.7); --chip:rgba(15,23,42,.06); --hover:rgba(99,102,241,.08); --on:#fff; --ring:#fff;
+    --night:rgba(15,23,42,.07);
+    --a:#14b8a6; --b:#6366f1; --c:#f43f5e; --stay:#94a3b8;
+    --r:18px; --shadow:0 10px 40px -12px rgba(15,23,42,.28);
+    color-scheme:light;
+  }
+  /* dark: when you pick Dark, or on Auto when the system is dark */
+  :root[data-theme=dark]{
+      --ink:#e2e8f0; --muted:#94a3b8; --faint:#475569; --line:rgba(148,163,184,.18);
+      --glass:rgba(15,23,42,.8); --glass-edge:rgba(148,163,184,.14); --solid:#1e293b;
+      --card:rgba(30,41,59,.75); --chip:rgba(148,163,184,.12); --hover:rgba(129,140,248,.14); --on:#334155; --ring:#0f172a;
+      --night:rgba(148,163,184,.1); --stay:#64748b;
+      --shadow:0 10px 40px -12px rgba(0,0,0,.7);
+    color-scheme:dark;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme=light]){
+      --ink:#e2e8f0; --muted:#94a3b8; --faint:#475569; --line:rgba(148,163,184,.18);
+      --glass:rgba(15,23,42,.8); --glass-edge:rgba(148,163,184,.14); --solid:#1e293b;
+      --card:rgba(30,41,59,.75); --chip:rgba(148,163,184,.12); --hover:rgba(129,140,248,.14); --on:#334155; --ring:#0f172a;
+      --night:rgba(148,163,184,.1); --stay:#64748b;
+      --shadow:0 10px 40px -12px rgba(0,0,0,.7);
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--solid);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+  #map{position:fixed;inset:0}
+  .glass{background:var(--glass);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border:1px solid var(--glass-edge);box-shadow:var(--shadow);border-radius:var(--r)}
+  button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+
+  /* side panel */
+  #panel{position:fixed;top:16px;left:16px;width:340px;max-height:calc(100% - 140px);overflow:auto;padding:18px 18px 14px;z-index:2;scrollbar-width:thin}
+  .brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .brand h1{font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin:0;color:var(--muted);font-weight:600}
+  .seg{display:flex;background:var(--chip);border-radius:10px;padding:3px}
+  .seg button{padding:5px 10px;border-radius:8px;font-size:12px;color:var(--muted);transition:.2s}
+  .seg button.on{background:var(--on);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .day-head{display:flex;align-items:center;gap:6px}
+  .day-head h2{flex:1;margin:0;font-size:22px;font-weight:650;letter-spacing:-.02em;line-height:1.15}
+  .day-head small{display:block;font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0;margin-top:3px}
+  .nav{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--chip);transition:.2s;font-size:16px}
+  .nav:hover{filter:brightness(.92)} .nav:disabled{opacity:.3;cursor:default}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .stat b{display:block;font-size:20px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .modes{display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 4px}
+  .modes span{font-size:11.5px;padding:3px 8px 3px 6px;border-radius:999px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+  .modes i{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .section{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .cal .wd{font-size:10px;color:var(--muted);text-align:center;padding-bottom:2px}
+  .cal .d{aspect-ratio:1;border-radius:9px;font-size:12px;display:grid;place-items:center;color:var(--faint);position:relative;transition:transform .15s}
+  .cal .d.has{color:#0f172a;cursor:pointer}
+  .cal .d.has:hover{transform:scale(1.08)}
+  .cal .d.sel{outline:2px solid var(--b);outline-offset:1px;font-weight:700}
+  .cal .d.today::after{content:"";position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:var(--c)}
+  .mnav{display:flex;gap:4px;align-items:center;text-transform:none;letter-spacing:0;font-size:12px;color:var(--ink)}
+  .mnav button{padding:2px 7px;border-radius:6px;color:var(--muted)} .mnav button:hover{background:var(--chip)}
+  .back{font-size:12px;color:var(--b);text-transform:none;letter-spacing:0;padding:2px 6px;border-radius:6px} .back:hover{background:var(--chip)}
+  .stays{list-style:none;margin:0;padding:0;position:relative}
+  .stays li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 6px;border-radius:10px;cursor:pointer;transition:background .2s}
+  .stays li:hover,.stays li.on{background:var(--hover)}
+  .stays .dot{width:12px;height:12px;border-radius:50%;margin-left:5px;box-shadow:0 0 0 3px var(--ring),0 0 0 4px var(--line)}
+  .stays .nm{font-size:14px;font-weight:560}
+  .stays .tm{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .stays .du{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .stays li.move{padding:2px 6px}
+  .stays li.move .nm{font-size:12px;color:var(--muted);font-weight:450}
+  .stays li.move .dot{width:3px;height:20px;border-radius:2px;box-shadow:none;margin-left:9.5px;background:linear-gradient(var(--a),var(--b))}
+  .stays li.gap{cursor:default} .stays li.gap:hover{background:none}
+  .stays li.gap .dot{width:2px;margin-left:10px;background:repeating-linear-gradient(var(--stay) 0 3px,transparent 3px 6px)}
+  .stays li.gap .nm{font-style:italic}
+  .stays li.leg .fx{color:var(--b);font-size:11px;margin-left:4px}
+  .stays li.leg .ed{opacity:0;margin-left:4px;transition:.15s} .stays li.leg:hover .ed{opacity:.7}
+  .picker{display:flex;flex-wrap:wrap;gap:4px;padding:2px 0}
+  .picker button{font-size:12px;padding:3px 7px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink)}
+  .picker button:hover,.picker button.cur{border-color:var(--b);box-shadow:0 0 0 2px rgba(99,102,241,.18)}
+  .picker button:disabled{opacity:.5}
+  .hint{font-size:12px;color:var(--muted);line-height:1.5}
+  .cal .d.wk{outline:1.5px solid var(--ink);outline-offset:1px}
+  .tools{display:flex;gap:8px;align-items:center;margin:-4px 0 4px}
+  select{font:inherit;font-size:12px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--card);max-width:100%}
+  .grab{display:none}
+  .ttl{display:flex;align-items:center;gap:6px}
+  .tbtn{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;color:var(--muted);transition:.2s}
+  .tbtn:hover{background:var(--chip);color:var(--ink)} .tbtn svg{width:15px;height:15px}
+  .ttl{position:relative}
+  .menu{position:absolute;top:32px;left:0;z-index:5;width:250px;padding:10px;border-radius:14px;background:var(--solid)}
+  .menu[hidden]{display:none}
+  .menu .mh{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin:4px 4px 6px}
+  .menu .mh:not(:first-child){margin-top:12px}
+  .menu .seg button{flex:1;display:flex;align-items:center;justify-content:center;gap:4px} .menu .seg svg{width:12px;height:12px}
+  .menu .mi{display:flex;justify-content:space-between;align-items:baseline;width:100%;padding:6px 8px;border-radius:8px;text-align:left;font-size:13px}
+  .menu .mi span{font-size:11px;color:var(--muted)} .menu .mi:hover{background:var(--chip)}
+  .menu .mi.on{background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--b)}
+
+  /* timeline */
+  #timeline{position:fixed;left:372px;right:16px;bottom:16px;padding:12px 16px 10px;z-index:2;display:grid;grid-template-columns:44px 34px 1fr 116px;gap:12px;align-items:center}
+  #play{width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--solid);display:grid;place-items:center;transition:transform .15s}
+  #play:hover{transform:scale(1.06)} #play svg{width:16px;height:16px}
+  #speed{font-size:12px;font-weight:600;color:var(--muted);background:var(--chip);border-radius:8px;padding:5px 0;font-variant-numeric:tabular-nums}
+  #speed:hover{color:var(--ink)}
+  #bar{position:relative;height:34px;cursor:pointer}
+  #bar .track{position:absolute;left:0;right:0;top:10px;height:12px;border-radius:6px;background:var(--chip);overflow:hidden}
+  #bar .night{position:absolute;top:2px;height:28px;background:var(--night);border-radius:4px}
+  #bar .sg{position:absolute;top:0;bottom:0}
+  #bar .sg.move{background:linear-gradient(90deg,var(--a),var(--b))}
+  #bar .sg.stay{background:var(--stay);opacity:.55}
+  #bar .sg.gap{background:repeating-linear-gradient(135deg,rgba(100,116,139,.4) 0 3px,transparent 3px 7px)}
+  #bar .ticks{position:absolute;left:0;right:0;top:25px;height:10px;font-size:10px;color:var(--muted)}
+  #bar .ticks span{position:absolute;transform:translateX(-50%);font-variant-numeric:tabular-nums}
+  #cursor{position:absolute;top:4px;width:3px;height:24px;margin-left:-1.5px;background:var(--ink);border-radius:2px;box-shadow:0 0 0 2px var(--ring);transition:left .05s linear;pointer-events:none}
+  #clock{text-align:right;min-width:0}
+  #clock b{display:block;font-size:22px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  #clock span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+
+  /* map markers and popup */
+  .stay-m{display:grid;place-items:center;cursor:pointer}
+  .stay-m .halo{border-radius:50%;background:rgba(99,102,241,.16);border:2px solid rgba(99,102,241,.55);transition:transform .3s,background .3s}
+  .stay-m.on .halo{background:rgba(244,63,94,.2);border-color:var(--c);transform:scale(1.15)}
+  .stay-m .lbl{position:absolute;top:100%;margin-top:4px;white-space:nowrap;font-size:11px;font-weight:600;color:var(--ink);background:var(--solid);padding:2px 7px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.15);opacity:0;transform:translateY(-3px);transition:.25s;pointer-events:none}
+  .stay-m:hover .lbl,.stay-m.on .lbl,.stay-m.big .lbl{opacity:1;transform:none}
+  .me{width:18px;height:18px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px var(--ring),0 4px 14px rgba(244,63,94,.6);position:relative}
+  .me::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid var(--c);animation:pulse 1.6s ease-out infinite}
+  @keyframes pulse{from{transform:scale(.4);opacity:.9}to{transform:scale(1.4);opacity:0}}
+  .maplibregl-popup-content{background:var(--solid);color:var(--ink);border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);font:inherit;min-width:190px}
+  .maplibregl-popup-tip{border-top-color:var(--solid)!important;border-bottom-color:var(--solid)!important}
+  .maplibregl-popup-close-button{color:var(--muted);font-size:18px;padding:2px 8px}
+  .pop b{display:block;font-size:14px;padding-right:16px} .pop small{display:block;color:var(--muted);font-size:12px;margin:2px 0 8px}
+  .pop button.act{font-size:12px;padding:4px 10px;border-radius:8px;background:var(--chip)} .pop button.act:hover{filter:brightness(.92)}
+
+  .ren{margin-left:6px;font-size:12px;color:var(--muted);opacity:0;padding:2px 5px;border-radius:6px;transition:.15s}
+  .stays li:hover .ren{opacity:1} .ren:hover{background:var(--chip);color:var(--ink)}
+  .ren-in{font:inherit;font-size:14px;font-weight:560;width:100%;color:var(--ink);background:var(--solid);border:1px solid var(--b);border-radius:8px;padding:3px 7px;outline:none;box-shadow:0 0 0 3px rgba(99,102,241,.15)}
+  .ren-in:disabled{opacity:.6}
+  #toast{position:fixed;left:50%;bottom:104px;transform:translate(-50%,10px);z-index:4;padding:9px 16px;font-size:13px;opacity:0;transition:.3s;pointer-events:none}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (hover:none){ .ren,.stays li.leg .ed{opacity:.7} }
+  #empty{position:fixed;inset:0;display:none;place-items:center;z-index:1;pointer-events:none}
+  #empty div{padding:18px 22px;max-width:320px;text-align:center;pointer-events:auto}
+  .fade{animation:fade .45s ease both} @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .maplibregl-ctrl-bottom-right{bottom:96px}
+
+  /* phones: the panel is a bottom sheet you can drag (peek / half / full) */
+  @media (max-width:760px){
+    :root{--sheet:46vh}
+    #panel{top:auto;bottom:calc(var(--tl,84px) + 12px);left:8px;right:8px;width:auto;height:var(--sheet);max-height:none;padding:0 14px 14px;transition:height .28s cubic-bezier(.2,.8,.2,1)}
+    #panel.dragging{transition:none}
+    .grab{display:block;position:sticky;top:0;z-index:1;margin:0 -14px 6px;padding:9px 0 7px;cursor:grab;touch-action:none;background:inherit}
+    .grab::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:var(--faint);margin:auto}
+    body.week #panel,body.month #panel{bottom:8px}
+    #timeline{left:8px;right:8px;bottom:8px;grid-template-columns:40px 30px 1fr 76px;gap:8px;padding:10px 12px}
+    #play{width:40px;height:40px} #clock b{font-size:18px}
+    .day-head h2{font-size:18px}
+    .maplibregl-ctrl-bottom-right{bottom:calc(var(--sheet) + var(--tl,84px) + 24px)}
+  }
+</style>
+</head>
+<body class="day">
+<div id="map"></div>
+<div id="toast" class="glass"></div>
+<div id="empty"></div>
+
+<aside id="panel" class="glass">
+  <div class="grab" id="grab" title="Drag or tap to resize"></div>
+  <div class="brand">
+    <div class="ttl"><h1>Traces</h1><button id="themeBtn" class="tbtn"></button><div id="menu" class="menu glass" hidden></div></div>
+    <div class="seg"><button data-mode="day" class="on">Day</button><button data-mode="week">Week</button><button data-mode="month">Month</button></div>
+  </div>
+  <div class="day-head">
+    <h2 id="title">—<small id="subtitle"></small></h2>
+    <button class="nav" id="prev" title="Previous day (←)">‹</button>
+    <button class="nav" id="next" title="Next day (→)">›</button>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="modes" id="modes"></div>
+  <div class="tools" id="tools"></div>
+  <datalist id="placeNames"></datalist>
+  <div class="section"><span id="calLabel">Calendar</span><span class="mnav"><button id="mPrev">‹</button><span id="mName"></span><button id="mNext">›</button></span></div>
+  <div class="cal" id="cal"></div>
+  <div class="section"><span id="listLabel">The day</span><span id="listAct"></span></div>
+  <ul class="stays" id="stays"></ul>
+</aside>
+
+<footer id="timeline" class="glass">
+  <button id="play" title="Play (space)"></button>
+  <button id="speed" title="Playback speed">1×</button>
+  <div id="bar"><div class="track" id="track"></div><div class="ticks" id="ticks"></div><div id="cursor"></div></div>
+  <div id="clock"><b id="clockT">--:--</b><span id="clockS"></span></div>
+</footer>
+
+<script src="config.js"></script><!-- served by Caddy from .env (TRACES_TZ) -->
+<script>
+/* ---------- settings you may want to edit ---------- */
+const TZ = (window.TRACES_CONFIG && TRACES_CONFIG.tz) || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const PLAY_SECONDS = 20;     // a full day plays in this many seconds at 1× (stays and gaps are fast-forwarded)
+const LIVE_EVERY = 60;       // seconds: how often "today" refreshes itself
+// Stops, trips and place names are worked out on the server by brain/traces_brain.py and served at
+// brain/month — this page only draws them. Your own names live in data/my-places.json,
+// your corrections of how you moved in data/my-trips.json.
+const MODES = {
+  walk:{e:'🚶',l:'walk',c:'#10b981'}, bike:{e:'🚲',l:'bike',c:'#8b5cf6'}, bus:{e:'🚌',l:'bus/tram',c:'#f59e0b'},
+  metro:{e:'🚇',l:'metro',c:'#3b82f6'}, train:{e:'🚆',l:'train',c:'#ef4444'}, car:{e:'🚗',l:'car',c:'#64748b'},
+};
+/* --------------------------------------------------- */
+
+const $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const S = { month:null, months:[], places:{}, days:new Map(), raw:{}, day:null, playing:false, s:0, speed:1, mode:'day', markers:[], me:null, popup:null, place:null };
+
+const fDate = new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'});
+const fTime = new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
+const fLong = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
+const fShort = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
+const fMonth = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',month:'long',year:'numeric'});
+const dayKey = t => fDate.format(new Date(t*1000));
+const hhmm = t => fTime.format(new Date(t*1000));
+const endTime = (D,t) => dayKey(t)!==D.key ? '24:00' : hhmm(t);   // a day that runs to midnight ends at 24:00
+const keyDate = k => { const [y,m,d]=k.split('-').map(Number); return new Date(Date.UTC(y,m-1,d,12)); };
+const dur = sec => { const m=Math.round(sec/60); if(m<60) return m+' min'; const h=Math.floor(m/60), r=m%60; return h+' h'+(r?' '+r:''); };
+const km = m => (m/1000).toFixed(1)+' km';
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function monthKeyAdd(mk,n){ const [y,m]=mk.split('-').map(Number); const d=new Date(Date.UTC(y,m-1+n,1)); return d.toISOString().slice(0,7); }
+const todayKey = () => dayKey(Date.now()/1000);
+const mix = (c1,c2,t) => { const h=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)); const a=h(c1),b=h(c2); return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`; };
+/* theme: auto (follows the system) / light / dark — remembered in this browser */
+const sysDark = matchMedia('(prefers-color-scheme: dark)');
+let theme = (()=>{ try{ return localStorage.getItem('traces-theme')||'auto'; }catch(e){ return 'auto'; } })();
+const dark = { get matches(){ return theme==='dark'||(theme==='auto'&&sysDark.matches); } };
+let mapPref = (()=>{ try{ return localStorage.getItem('traces-map')||'auto'; }catch(e){ return 'auto'; } })();
+const mapName = () => mapPref==='auto' ? (dark.matches?'fiord':'positron') : mapPref;
+const mapDark = () => ['fiord','dark'].includes(mapName());
+
+/* ---------- data (all analysis happens on the server) ---------- */
+async function getJSON(u){ const r=await fetch(u,{cache:'no-store'}); if(!r.ok) throw new Error(u+' → '+r.status); return r.json(); }
+async function post(u,body){
+  const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({error:'HTTP '+r.status}));
+  if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;
+}
+
+const CACHE=new Map();   // month → its JSON, so the week view can borrow a neighbouring month
+async function fetchMonth(mk,fresh){
+  const c=CACHE.get(mk);
+  if(c&&!fresh&&Date.now()-c.t<60000) return c.j;
+  const j=await getJSON('brain/month?m='+mk); CACHE.set(mk,{t:Date.now(),j}); return j;
+}
+async function loadMonth(mk){
+  const j=await fetchMonth(mk,true);
+  S.month=mk; S.months=j.months||[]; S.places={...(j.places||{})}; S.days=new Map(); S.raw=j.days||{};   // places fresh: merged/renamed ones must not linger
+  for(const [k,d] of Object.entries(S.raw)) if(d.segs.length) S.days.set(k,prep(k,d));
+  $('#placeNames').innerHTML=[...new Set(Object.values(S.places).filter(p=>p.kind!=='unnamed').map(p=>p.name))].map(n=>`<option value="${esc(n)}">`).join('');
+}
+const addDays=(k,n)=>{ const d=keyDate(k); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const mondayOf=k=>addDays(k,-((keyDate(k).getUTCDay()+6)%7));
+function isoWeek(k){ const d=keyDate(addDays(mondayOf(k),3)), y=d.getUTCFullYear(), j1=keyDate(y+'-01-04'); return Math.round((d-keyDate(mondayOf(j1.toISOString().slice(0,10))))/(7*864e5))+1; }
+async function loadWeek(mon){
+  const keys=[...Array(7)].map((_,i)=>addDays(mon,i));
+  const js=await Promise.all([...new Set(keys.map(k=>k.slice(0,7)))].map(m=>fetchMonth(m)));
+  js.forEach(j=>Object.assign(S.places,j.places||{}));
+  const all=Object.assign({},...js.map(j=>j.days||{}));
+  return keys.filter(k=>all[k]&&all[k].segs.length).map(k=>prep(k,all[k]));
+}
+
+function prep(k,d){
+  const pts=d.pts.map(([tst,lat,lon])=>({tst,lat,lon}));
+  const segs=d.segs.map(g=>{
+    if(g.type!=='stay') return {...g,legs:g.legs||[]};
+    const pl=S.places[g.place]||{};
+    return {...g,stay:{lat:g.lat,lon:g.lon,start:g.start,end:g.end,place:g.place,ongoing:!!g.ongoing,
+      name:pl.name||'Unknown place',unnamed:!pl.kind||pl.kind==='unnamed'}};
+  });
+  const stays=segs.filter(g=>g.type==='stay').map(g=>g.stay);
+  const legs=segs.flatMap(g=>g.type==='move'?g.legs:[]);
+  const parts=segs.map(g=>({...g,w:(g.end-g.start)*(g.type==='move'?1:0.04)}));
+  const W=parts.reduce((a,g)=>a+g.w,0)||1;
+  return {key:k,pts,dist:d.dist,moving:d.moving,gap:d.gap,stays,segs,legs,parts,W,start:segs[0].start,end:segs[segs.length-1].end,ds:d.ds};
+}
+
+/* playback clock: s ∈ [0,1] → real time, with stays and gaps compressed */
+function sToT(D,s){ let a=s*D.W; for(const g of D.parts){ if(a<=g.w) return g.start+(g.w?a/g.w:0)*(g.end-g.start); a-=g.w; } return D.end; }
+function tToS(D,t){ let a=0; for(const g of D.parts){ if(t<=g.end) return (a+(g.end>g.start?Math.max(0,t-g.start)/(g.end-g.start)*g.w:0))/D.W; a+=g.w; } return 1; }
+const segAt = (D,t) => D.segs.find(g=>t>=g.start&&t<=g.end);
+function posAt(D,t){
+  const p=D.pts; let lo=-1;
+  if(p.length&&t>=p[0].tst){ let a=0,b=p.length-1; while(a<b){ const m=(a+b+1)>>1; if(p[m].tst<=t) a=m; else b=m-1; } lo=a; }
+  const g=segAt(D,t);
+  if(g&&g.type==='stay') return {i:lo,lat:g.stay.lat,lon:g.stay.lon};   // at a stop you're at its centre
+  const s0=D.stays[0];
+  if(lo<0) return p.length?{i:-1,lat:p[0].lat,lon:p[0].lon}:{i:-1,lat:s0.lat,lon:s0.lon};
+  const a=p[lo],b=p[lo+1]; if(!b) return {i:lo,lat:a.lat,lon:a.lon};
+  const f=(t-a.tst)/((b.tst-a.tst)||1); return {i:lo,lat:a.lat+(b.lat-a.lat)*f,lon:a.lon+(b.lon-a.lon)*f};
+}
+const geoPts = D => D.pts.length?D.pts:D.stays;
+function legLine(D,L){
+  const c=[posAt(D,L.start)].concat(D.pts.filter(p=>p.tst>L.start&&p.tst<L.end),[posAt(D,L.end)]).map(p=>[p.lon,p.lat]);
+  return {type:'Feature',properties:{c:(MODES[L.mode]||MODES.walk).c},geometry:{type:'LineString',coordinates:c}};
+}
+
+/* ---------- map ---------- */
+const styleUrl = () => 'https://tiles.openfreemap.org/styles/'+mapName();
+const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[10,30],zoom:1.5,attributionControl:{compact:true}});
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+const empty={type:'FeatureCollection',features:[]};
+const line=c=>({type:'Feature',geometry:{type:'LineString',coordinates:c}});
+
+function addLayers(){
+  const caseColor=mapDark()?'#0f172a':'#fff';
+  map.addSource('heat',{type:'geojson',data:empty});
+  map.addLayer({id:'heat',type:'heatmap',source:'heat',layout:{visibility:S.mode==='month'?'visible':'none'},paint:{
+    'heatmap-weight':['coalesce',['get','w'],1],
+    'heatmap-radius':['interpolate',['linear'],['zoom'],9,6,15,28],
+    'heatmap-intensity':['interpolate',['linear'],['zoom'],9,.6,15,1.6],
+    'heatmap-opacity':.85,
+    'heatmap-color':['interpolate',['linear'],['heatmap-density'],0,'rgba(99,102,241,0)',.2,'rgba(20,184,166,.55)',.45,'#6366f1',.7,'#a855f7',1,'#f43f5e']}});
+  const vis={visibility:S.mode==='day'?'visible':'none','line-cap':'round','line-join':'round'};
+  map.addSource('route',{type:'geojson',data:empty});
+  map.addLayer({id:'route',type:'line',source:'route',layout:vis,paint:{'line-color':'#94a3b8','line-width':['interpolate',['linear'],['zoom'],10,1.5,16,3],'line-opacity':.55,'line-dasharray':[2,2]}});
+  map.addSource('legs',{type:'geojson',data:empty});
+  map.addLayer({id:'legs-case',type:'line',source:'legs',layout:vis,paint:{'line-color':caseColor,'line-width':['interpolate',['linear'],['zoom'],10,5,16,11],'line-opacity':.95}});
+  map.addLayer({id:'legs',type:'line',source:'legs',layout:vis,paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,2.5,16,6]}});
+  map.addSource('trail',{type:'geojson',data:empty});
+  map.addLayer({id:'trail',type:'line',source:'trail',layout:vis,paint:{'line-color':mapDark()?'#f8fafc':'#0f172a','line-width':['interpolate',['linear'],['zoom'],10,3,16,7],'line-opacity':.9}});
+}
+const DAY_LAYERS=['route','legs-case','legs','trail'];
+
+function setMode(m){
+  S.mode=m; S.place=null; pause(); closePopup();
+  document.body.className=m;
+  document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+  const lines=m!=='month';
+  DAY_LAYERS.forEach(id=>map.setLayoutProperty(id,'visibility',lines?'visible':'none'));
+  map.setLayoutProperty('heat','visibility',lines?'none':'visible');
+  if(!lines) clearMarkers();
+  if(S.me) S.me.getElement().style.display=m==='day'?'':'none';
+  $('#timeline').style.visibility=m==='day'?'visible':'hidden';
+  $('#tools').innerHTML='';
+  if(m==='day'){ if(S.day) showDay(S.day.key,false); }
+  else if(m==='week') showWeek(S.week||mondayOf(S.day?S.day.key:todayKey()));
+  else showMonth();
+}
+
+const mobile=()=>innerWidth<=760;
+function fit(pts,anim=true){
+  if(!pts.length) return;
+  const b=new maplibregl.LngLatBounds(); pts.forEach(p=>b.extend([p.lon,p.lat]));
+  const below=mobile()?$('#panel').getBoundingClientRect().height+($('#timeline').style.visibility==='hidden'?20:100):0;
+  map.fitBounds(b,{padding:mobile()?{top:40,bottom:below+20,left:30,right:30}:{top:60,bottom:120,left:400,right:60},maxZoom:15.5,duration:anim?1400:0,essential:true});
+}
+
+function clearMarkers(){ S.markers.forEach(m=>m.remove()); S.markers=[]; }
+
+function drawStays(D){
+  clearMarkers();
+  const maxD=Math.max(...D.stays.map(s=>s.end-s.start),1);
+  D.stays.forEach((s,idx)=>{
+    const el=document.createElement('div'); el.className='stay-m'+((s.end-s.start)>=3*3600?' big':'');
+    const size=14+Math.sqrt((s.end-s.start)/maxD)*34;
+    el.innerHTML=`<div class="halo" style="width:${size}px;height:${size}px"></div><div class="lbl">${esc(s.name)} · ${dur(s.end-s.start)}</div>`;
+    el.onclick=e=>{ e.stopPropagation(); focusStay(D,idx,true); };
+    S.markers.push(new maplibregl.Marker({element:el}).setLngLat([s.lon,s.lat]).addTo(map));
+  });
+}
+
+function drawRoute(D){
+  map.getSource('route').setData(D.pts.length>1?line(D.pts.map(p=>[p.lon,p.lat])):empty);
+  map.getSource('legs').setData({type:'FeatureCollection',features:D.legs.map(L=>legLine(D,L))});
+}
+
+/* ---------- popup on the map: name + rename ---------- */
+function closePopup(){ if(S.popup){ S.popup.remove(); S.popup=null; } }
+function openPopup(D,i){
+  closePopup();
+  const s=D.stays[i], until=s.ongoing&&D.key===todayKey()?'now':endTime(D,s.end);
+  const el=document.createElement('div'); el.className='pop';
+  el.innerHTML=`<b>${esc(s.name)}</b><small>${hhmm(s.start)} – ${until} · ${dur(s.end-s.start)}</small><button class="act">✎ Rename</button>`;
+  el.querySelector('button').onclick=()=>{
+    el.innerHTML=`<input class="ren-in" list="placeNames" maxlength="60" placeholder="Name (empty = automatic)" value="${s.unnamed?'':esc(s.name)}">`;
+    const inp=el.querySelector('input'); inp.focus(); inp.select();
+    inp.onkeydown=async e=>{ e.stopPropagation();
+      if(e.key==='Escape') return closePopup();
+      if(e.key!=='Enter') return;
+      inp.disabled=true; toast('Saving…');
+      try{ closePopup(); await renamePlace(s,inp.value); }catch(err){ toast('Could not save: '+err.message); }
+    };
+  };
+  S.popup=new maplibregl.Popup({offset:18,maxWidth:'260px'}).setLngLat([s.lon,s.lat]).setDOMContent(el).addTo(map);
+}
+
+/* ---------- UI ---------- */
+function modeChips(legs){
+  const by={}; legs.forEach(L=>{ by[L.mode]=(by[L.mode]||0)+L.dist; });
+  $('#modes').innerHTML=Object.entries(by).filter(([,d])=>d>=100).sort((a,b)=>b[1]-a[1])
+    .map(([m,d])=>`<span title="${MODES[m].l}"><i style="background:${MODES[m].c}"></i>${MODES[m].e} ${km(d)}</span>`).join('');
+}
+
+function showMonth(){
+  S.place=null;
+  const days=[...S.days.values()];
+  // heat = where you spent time: route points plus stops weighted by hours
+  const feats=days.flatMap(d=>d.pts.map(p=>({type:'Feature',properties:{w:1},geometry:{type:'Point',coordinates:[p.lon,p.lat]}})));
+  days.forEach(d=>d.stays.forEach(s=>feats.push({type:'Feature',properties:{w:Math.min(6,(s.end-s.start)/3600)},geometry:{type:'Point',coordinates:[s.lon,s.lat]}})));
+  map.getSource('heat').setData({type:'FeatureCollection',features:feats});
+  fit(days.flatMap(geoPts));
+  const dist=days.reduce((a,d)=>a+d.dist,0), mov=days.reduce((a,d)=>a+d.moving,0);
+  const named=new Set(days.flatMap(d=>d.stays.filter(s=>!s.unnamed).map(s=>s.place)));
+  $('#title').innerHTML=`${fMonth.format(keyDate(S.month+'-01'))}<small>Where you spent the month</small>`;
+  stats([[ (dist/1000).toFixed(0)+' km','Travelled'],[dur(mov),'On the move'],[days.length,'Days tracked'],[named.size||'—','Named places']]);
+  modeChips(days.flatMap(d=>d.legs));
+  $('#listLabel').textContent='Places';
+  $('#listAct').innerHTML='<a class="back" href="brain/regions.otrw" download title="Open this file on your phone with OwnTracks: your named places become regions, and the phone reports exact arrival and departure times">⤓ OwnTracks regions</a>';
+  $('#tools').innerHTML='';
+  const top=new Map(); days.forEach(d=>d.stays.forEach(s=>top.set(s.place,(top.get(s.place)||0)+s.end-s.start)));
+  const list=[...top].sort((a,b)=>b[1]-a[1]).slice(0,12);
+  $('#stays').innerHTML=list.map(([id,t],i)=>`<li class="fade" data-p="${id}" style="animation-delay:${i*40}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',i/Math.max(1,list.length-1))}"></span><span class="nm">${esc((S.places[id]||{}).name||'Unknown place')}</span><span class="du">${dur(t)}</span></li>`).join('')||'<li class="hint">No stays yet.</li>';
+  $('#stays').querySelectorAll('li[data-p]').forEach(li=>li.onclick=()=>showPlace(+li.dataset.p));
+}
+
+function showPlace(id){
+  const pl=S.places[id]; if(!pl) return;
+  S.place=id;
+  const visits=[...S.days.values()].flatMap(D=>D.stays.filter(s=>s.place===id).map(s=>({D,s}))).sort((a,b)=>b.s.start-a.s.start);
+  const total=visits.reduce((a,v)=>a+v.s.end-v.s.start,0);
+  $('#title').innerHTML=`${esc(pl.name)}<small>${fMonth.format(keyDate(S.month+'-01'))}</small>`;
+  stats([[visits.length,'Visits'],[dur(total),'Time here'],[new Set(visits.map(v=>v.D.key)).size,'Days'],[visits.length?dur(Math.max(...visits.map(v=>v.s.end-v.s.start))):'—','Longest']]);
+  $('#modes').innerHTML='';
+  // merging = giving two places the same name (rename one of them again to split them)
+  const others=Object.entries(S.places).filter(([i,p])=>+i!==id&&p.kind!=='unnamed'&&p.name!==pl.name).sort((a,b)=>a[1].name.localeCompare(b[1].name));
+  $('#tools').innerHTML=others.length?`<select id="mergeSel" title="Same spot, two places? Merge them. Rename one of them again to split."><option value="">Merge with…</option>${others.map(([i,p])=>`<option value="${i}">${esc(p.name)}</option>`).join('')}</select>`:'';
+  if(others.length) $('#mergeSel').onchange=async e=>{
+    const t=S.places[e.target.value]; if(!t) return;
+    e.target.disabled=true; toast('Merging…');
+    try{
+      if(t.kind!=='manual') await post('brain/names',{lat:t.lat,lon:t.lon,name:t.name});   // pin the target's name first
+      await post('brain/names',{lat:pl.lat,lon:pl.lon,name:t.name});
+      await loadMonth(S.month); renderCal();
+      const nid=+Object.keys(S.places).find(i=>S.places[i].name===t.name&&S.places[i].visits);
+      nid?showPlace(nid):showMonth();
+      toast(`Merged into “${t.name}” — rename it to split again`);
+    }catch(err){ toast('Could not merge: '+err.message); e.target.disabled=false; }
+  };
+  $('#listLabel').textContent='Visits'; $('#listAct').innerHTML='<button class="back" id="backBtn">‹ All places</button>';
+  $('#backBtn').onclick=showMonth;
+  $('#stays').innerHTML=visits.map(({D,s},i)=>`<li class="fade" data-k="${D.key}" data-t="${s.start}" style="animation-delay:${i*30}ms"><span class="dot" style="background:var(--b)"></span><span><div class="nm">${fShort.format(keyDate(D.key))}</div><div class="tm">${hhmm(s.start)} – ${s.ongoing&&D.key===todayKey()?'now':endTime(D,s.end)}</div></span><span class="du">${dur(s.end-s.start)}</span></li>`).join('');
+  $('#stays').querySelectorAll('li[data-k]').forEach(li=>li.onclick=()=>{
+    const D=S.days.get(li.dataset.k), t=+li.dataset.t; setMode('day'); showDay(D.key);
+    const i=D.stays.findIndex(s=>s.start===t); if(i>=0) setTimeout(()=>focusStay(D,i,true),1500);
+  });
+  map.flyTo({center:[pl.lon,pl.lat],zoom:Math.max(map.getZoom(),14.5),duration:1200,essential:true});
+}
+
+async function showWeek(mon,anim=true){
+  S.week=mon; S.place=null; closePopup();
+  const days=await loadWeek(mon);
+  if(S.mode!=='week') return;
+  const thu=addDays(mon,3).slice(0,7);
+  if(thu!==S.month){ try{ await loadMonth(thu); }catch(e){} }
+  const end=addDays(mon,6), f=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short'});
+  $('#title').innerHTML=`Week ${isoWeek(mon)}<small>${f.format(keyDate(mon))} – ${f.format(keyDate(end))} ${end.slice(0,4)}</small>`;
+  const dist=days.reduce((a,d)=>a+d.dist,0), mov=days.reduce((a,d)=>a+d.moving,0);
+  const byPlace=new Map(); days.forEach(d=>d.stays.forEach(s=>{ const e=byPlace.get(s.place)||{s,t:0}; e.t+=s.end-s.start; byPlace.set(s.place,e); }));
+  stats([[(dist/1000).toFixed(0)+' km','Travelled'],[dur(mov),'On the move'],[days.length,'Days tracked'],[byPlace.size,'Places']]);
+  modeChips(days.flatMap(d=>d.legs));
+  $('#listLabel').textContent='The week'; $('#listAct').innerHTML='';
+  const maxD=Math.max(1,...days.map(d=>d.dist));
+  $('#stays').innerHTML=days.map((D,i)=>{
+    const top=new Map(); D.stays.forEach(s=>top.set(s.name,(top.get(s.name)||0)+s.end-s.start));
+    const where=[...top].sort((a,b)=>b[1]-a[1]).slice(0,2).map(([n])=>esc(n)).join(', ');
+    return `<li class="fade" data-k="${D.key}" style="animation-delay:${i*40}ms"><span class="dot" style="background:${mix('#e0f2f1','#818cf8',Math.pow(D.dist/maxD,.6))}"></span><span><div class="nm">${fShort.format(keyDate(D.key))}</div><div class="tm">${km(D.dist)} · ${D.stays.length} stops${where?' · '+where:''}</div></span><span class="du">${dur(D.moving)}</span></li>`;
+  }).join('')||'<li class="hint">No data this week.</li>';
+  $('#stays').querySelectorAll('li[data-k]').forEach(li=>li.onclick=async()=>{
+    const k=li.dataset.k; if(k.slice(0,7)!==S.month){ await loadMonth(k.slice(0,7)); }
+    setMode('day'); showDay(k);
+  });
+  // map: every leg of the week in its mode colour, places sized by time spent
+  map.getSource('route').setData(empty); map.getSource('trail').setData(empty);
+  map.setPaintProperty('legs','line-opacity',.85);
+  map.getSource('legs').setData({type:'FeatureCollection',features:days.flatMap(D=>D.legs.map(L=>legLine(D,L)))});
+  clearMarkers();
+  const maxT=Math.max(1,...[...byPlace.values()].map(e=>e.t));
+  byPlace.forEach(({s,t},id)=>{
+    const pl=S.places[id]||s, el=document.createElement('div'); el.className='stay-m'+(t>=6*3600?' big':'');
+    const size=12+Math.sqrt(t/maxT)*34;
+    el.innerHTML=`<div class="halo" style="width:${size}px;height:${size}px"></div><div class="lbl">${esc(s.name)} · ${dur(t)}</div>`;
+    el.onclick=e=>{ e.stopPropagation(); el.classList.toggle('on'); };
+    S.markers.push(new maplibregl.Marker({element:el}).setLngLat([pl.lon,pl.lat]).addTo(map));
+  });
+  fit(days.flatMap(geoPts),anim);
+  renderCal(); updateNav();
+}
+
+function stats(rows){ $('#stats').innerHTML=rows.map(([v,l],i)=>`<div class="stat fade" style="animation-delay:${i*50}ms"><b>${v}</b><span>${l}</span></div>`).join(''); }
+
+function renderCal(){
+  const mk=S.month, first=keyDate(mk+'-01'), dow=(first.getUTCDay()+6)%7;
+  const nDays=new Date(Date.UTC(+mk.slice(0,4),+mk.slice(5,7),0)).getUTCDate();
+  const maxDist=Math.max(1,...[...S.days.values()].map(d=>d.dist));
+  $('#mName').textContent=fMonth.format(first);
+  let h='MTWTFSS'.split('').map(c=>`<div class="wd">${c}</div>`).join('')+'<div></div>'.repeat(dow);
+  const tk=todayKey();
+  for(let d=1;d<=nDays;d++){
+    const k=`${mk}-${String(d).padStart(2,'0')}`, D=S.days.get(k);
+    let style='';
+    if(D){ const x=Math.pow(D.dist/maxDist,.6); style=`background:${mix('#e0f2f1','#818cf8',x)};${x>.65?'color:#fff;':''}`; }
+    const inWk=S.mode==='week'&&S.week&&k>=S.week&&k<=addDays(S.week,6);
+    h+=`<div class="d${D?' has':''}${S.day&&S.day.key===k&&S.mode==='day'?' sel':''}${inWk?' wk':''}${k===tk?' today':''}" data-k="${k}" style="${style}" title="${D?km(D.dist):''}">${d}</div>`;
+  }
+  $('#cal').innerHTML=h;
+  $('#mNext').disabled=mk>=tk.slice(0,7);
+}
+
+function legRow(L,n){
+  const m=MODES[L.mode]||MODES.walk;
+  return `<li class="move leg fade" data-s="${L.start}" data-e="${L.end}" data-m="${L.mode}" style="animation-delay:${n*35}ms" title="Tap to correct how you moved">`+
+    `<span class="dot" style="background:${m.c}"></span><span class="nm">${m.e} ${m.l} · ${km(L.dist)} · ${dur(L.end-L.start)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}<span class="ed">✎</span></span><span></span></li>`;
+}
+
+function showDay(k,anim=true,keepView=false){
+  const D=S.days.get(k); if(!D) return;
+  pause(); closePopup(); S.day=D; S.s=0; S.place=null;
+  const open=D.stays.some(s=>s.ongoing)&&k===todayKey();
+  $('#title').innerHTML=`${fLong.format(keyDate(k))}<small>${hhmm(D.start)} – ${open?'now':endTime(D,D.end)} · ${D.pts.length} points${D.gap>=1800?' · '+dur(D.gap)+' without data':''}</small>`;
+  stats([[km(D.dist),'Travelled'],[dur(D.moving),'On the move'],[D.stays.length,'Stops'],[D.stays.length?dur(Math.max(...D.stays.map(s=>s.end-s.start))):'—','Longest stay']]);
+  modeChips(D.legs);
+  $('#listLabel').textContent='The day'; $('#listAct').innerHTML=open?'<span class="hint" title="Refreshes every minute">● live</span>':'';
+  let h='',n=0;
+  D.segs.forEach(g=>{
+    if(g.type==='stay'){ const idx=D.stays.indexOf(g.stay);
+      const until=g.stay.ongoing&&k===todayKey()?'now':endTime(D,g.end);
+      h+=`<li class="fade" data-i="${idx}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}<button class="ren" title="Rename this place everywhere">✎</button></div><div class="tm">${hhmm(g.start)} – ${until}</div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
+    } else if(g.type==='gap'){
+      h+=`<li class="move gap fade" style="animation-delay:${n++*35}ms"><span class="dot"></span><span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist)+' apart':''}</span><span></span></li>`;
+    } else if(g.dist>=150){
+      g.legs.filter(L=>L.dist>=100||g.legs.length===1).forEach(L=>{ h+=legRow(L,n++); });
+    }
+  });
+  $('#stays').innerHTML=h||'<li class="hint">Not enough points to detect stops yet.</li>';
+  $('#stays').querySelectorAll('li[data-i]').forEach(li=>li.onclick=()=>focusStay(D,+li.dataset.i,false));
+  $('#stays').querySelectorAll('.ren').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startRename(D,+b.closest('li').dataset.i); });
+  $('#stays').querySelectorAll('li.leg').forEach(li=>li.onclick=()=>pickMode(li));
+  drawTimeline(D);
+  if(S.mode!=='day') return;
+  drawStays(D); if(!keepView) fit(geoPts(D),anim);
+  map.getSource('trail').setData(empty);
+  ['legs','legs-case'].forEach(id=>map.setPaintProperty(id,'line-opacity',id==='legs'?1:.95));
+  drawRoute(D);
+  placeMe(D,open?D.end:D.start);
+  renderCal(); updateNav();
+  if(params.get('day')!==k){ params.set('day',k); history.replaceState(null,'','?'+params); }
+}
+
+/* ---------- correcting how you moved ---------- */
+function pickMode(li){
+  if(li.querySelector('.picker')) return;
+  pause();
+  const cur=li.dataset.m, nm=li.querySelector('.nm');
+  nm.innerHTML='<div class="picker">'+Object.entries(MODES).map(([k,m])=>`<button data-v="${k}" class="${k===cur?'cur':''}">${m.e} ${m.l}</button>`).join('')+'<button data-v="" title="Back to the automatic guess">↺ auto</button></div>';
+  nm.querySelectorAll('button').forEach(b=>b.onclick=async e=>{
+    e.stopPropagation();
+    nm.querySelectorAll('button').forEach(x=>x.disabled=true);
+    try{
+      await post('brain/trips',{start:+li.dataset.s,end:+li.dataset.e,mode:b.dataset.v});
+      const k=S.day.key; await loadMonth(S.month); showDay(k,false,true);
+      toast(b.dataset.v?`Saved: ${MODES[b.dataset.v].e} ${MODES[b.dataset.v].l}`:'Back to the automatic guess');
+    }catch(err){ toast('Could not save: '+err.message); showDay(S.day.key,false,true); }
+  });
+}
+
+function drawTimeline(D){
+  const span=86400, x=t=>Math.max(0,Math.min(100,(t-D.ds)/span*100));
+  const block=(cls,s,e,style='')=>`<div class="sg ${cls}" style="left:${x(s)}%;width:${Math.max(.25,x(e)-x(s))}%;${style}"></div>`;
+  $('#track').innerHTML=D.segs.map(g=>g.type==='move'&&g.legs.length
+      ? g.legs.map(L=>block('move',L.start,L.end,`background:${(MODES[L.mode]||MODES.walk).c}`)).join('')
+      : block(g.type,g.start,g.end)).join('');
+  $('#ticks').innerHTML=[0,3,6,9,12,15,18,21,24].map(h=>`<span style="left:${h/24*100}%">${h}</span>`).join('');
+  $('#bar').querySelectorAll('.night').forEach(e=>e.remove());
+  [[0,6],[22,24]].forEach(([a,b])=>$('#bar').insertAdjacentHTML('afterbegin',`<div class="night" style="left:${a/24*100}%;width:${(b-a)/24*100}%" title="night"></div>`));
+  setCursor(D,D.start);
+}
+function setCursor(D,t){
+  $('#cursor').style.left=((t-D.ds)/86400*100)+'%';
+  $('#clockT').textContent=hhmm(t);
+  const g=segAt(D,t);
+  const L=g&&g.type==='move'?g.legs.find(L=>t>=L.start&&t<=L.end):null;
+  $('#clockS').textContent=!g?'':g.type==='stay'?'at '+g.stay.name:g.type==='gap'?'no data':L?MODES[L.mode].e+' '+MODES[L.mode].l:'on the move';
+  document.querySelectorAll('#stays li[data-i]').forEach(li=>li.classList.toggle('on',!!(g&&g.type==='stay'&&+li.dataset.i===D.stays.indexOf(g.stay))));
+  document.querySelectorAll('#stays li.leg').forEach(li=>li.classList.toggle('on',!!(L&&+li.dataset.s===L.start)));
+  S.markers.forEach((m,i)=>m.getElement().classList.toggle('on',!!(g&&g.type==='stay'&&D.stays[i]===g.stay)));
+}
+function placeMe(D,t){
+  const p=posAt(D,t);
+  if(!S.me){ const el=document.createElement('div'); el.className='me'; S.me=new maplibregl.Marker({element:el}); }
+  S.me.setLngLat([p.lon,p.lat]).addTo(map);
+  setCursor(D,t);
+  return p;
+}
+
+function seek(s,follow){
+  const D=S.day; if(!D) return;
+  S.s=Math.max(0,Math.min(1,s));
+  const t=sToT(D,S.s), p=placeMe(D,t);
+  const c=D.pts.slice(0,p.i+1).map(q=>[q.lon,q.lat]); c.push([p.lon,p.lat]);
+  map.getSource('trail').setData(c.length>1?line(c):empty);
+  map.setPaintProperty('legs','line-opacity',S.s>0&&S.s<1?.4:1);
+  if(follow){
+    const pt=map.project([p.lon,p.lat]), m=Math.min(innerWidth,innerHeight)*.18, left=innerWidth>760?380:0;
+    if(pt.x<left+m||pt.x>innerWidth-m||pt.y<m||pt.y>innerHeight-(innerWidth>760?120:innerHeight*.45)) map.easeTo({center:[p.lon,p.lat],duration:700});
+  }
+}
+
+const ICON_PLAY='<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>';
+const ICON_PAUSE='<svg viewBox="0 0 16 16"><rect x="3" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"/></svg>';
+function pause(){ S.playing=false; $('#play').innerHTML=ICON_PLAY; }
+function play(){
+  if(!S.day||S.mode!=='day') return;
+  closePopup();
+  if(S.s>=1) S.s=0;
+  S.playing=true; $('#play').innerHTML=ICON_PAUSE;
+  let last=performance.now();
+  const tick=now=>{ if(!S.playing) return; const dt=(now-last)/1000; last=now;
+    seek(S.s+dt*S.speed/PLAY_SECONDS,true); if(S.s>=1){ pause(); return; } requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+function focusStay(D,i,popup){
+  const s=D.stays[i]; pause();
+  seek(tToS(D,s.start+1),false);
+  map.flyTo({center:[s.lon,s.lat],zoom:Math.max(map.getZoom(),15),duration:1200,essential:true});
+  if(popup) openPopup(D,i);
+}
+
+/* ---------- renaming places ---------- */
+let toastT=0;
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3200); }
+function startRename(D,i){
+  pause();
+  const li=$(`#stays li[data-i="${i}"]`), nm=li.querySelector('.nm'), s=D.stays[i];
+  nm.innerHTML=`<input class="ren-in" list="placeNames" maxlength="60" placeholder="Name this place (empty = automatic)" value="${s.unnamed?'':esc(s.name)}">`;
+  const inp=nm.querySelector('input'); inp.focus(); inp.select();
+  inp.onclick=e=>e.stopPropagation();
+  inp.onblur=()=>{ if(!inp.disabled) showDay(D.key,false,true); };
+  inp.onkeydown=async e=>{
+    e.stopPropagation();
+    if(e.key==='Escape') return showDay(D.key,false,true);
+    if(e.key!=='Enter') return;
+    inp.disabled=true; toast('Saving…');
+    try{ await renamePlace(s,inp.value); }
+    catch(err){ toast('Could not save: '+err.message); showDay(D.key,false,true); }
+  };
+}
+async function renamePlace(s,name){
+  name=name.trim();
+  const pl=S.places[s.place]||s;   // name the whole place, not just this visit
+  await post('brain/names',{lat:pl.lat,lon:pl.lon,name});
+  const k=S.day.key; await loadMonth(S.month); renderCal(); showDay(k,false,true);
+  toast(name?`Renamed to “${name}” everywhere`:'Back to the automatic name');
+}
+
+function dataKeys(){ return [...S.days.keys()].sort(); }
+function updateNav(){
+  if(S.mode==='week'){
+    $('#prev').disabled=!S.months.length||addDays(S.week,-1).slice(0,7)<S.months[0];
+    $('#next').disabled=addDays(S.week,7)>todayKey(); return;
+  }
+  const ks=dataKeys(), i=S.day?ks.indexOf(S.day.key):-1;
+  $('#prev').disabled=!(i>0||S.months.some(m=>m<S.month));
+  $('#next').disabled=!(i<ks.length-1||S.months.some(m=>m>S.month));
+}
+async function shiftDay(dir){
+  if(S.mode==='week'){ const w=addDays(S.week,7*dir); if(w<=todayKey()&&!(dir<0&&$('#prev').disabled)) showWeek(w); return; }
+  if(S.mode!=='day') setMode('day');
+  const ks=dataKeys(), i=S.day?ks.indexOf(S.day.key):-1;
+  if(ks[i+dir]) return showDay(ks[i+dir]);
+  const ms=S.months.filter(m=>dir>0?m>S.month:m<S.month);   // neighbouring month that has data
+  if(!ms.length) return;
+  await loadMonth(dir>0?ms[0]:ms[ms.length-1]); renderCal();
+  const nk=dataKeys(); if(nk.length) showDay(dir>0?nk[0]:nk[nk.length-1]);
+}
+async function goMonth(dir){
+  const mk=monthKeyAdd(S.month,dir); if(mk>todayKey().slice(0,7)) return;
+  await loadMonth(mk); renderCal();
+  const ks=dataKeys();
+  if(S.mode==='month') return showMonth();
+  if(S.mode==='week') return showWeek(mondayOf(addDays(mk+'-01',6)));
+  if(ks.length) showDay(dir>0?ks[0]:ks[ks.length-1]); else { S.day=null; clearMarkers(); closePopup(); map.getSource('route').setData(empty); map.getSource('legs').setData(empty); map.getSource('trail').setData(empty); $('#title').innerHTML=`${fMonth.format(keyDate(mk+'-01'))}<small>No data this month</small>`; $('#stats').innerHTML=''; $('#modes').innerHTML=''; $('#stays').innerHTML=''; }
+}
+
+/* ---------- today refreshes itself ---------- */
+async function live(){
+  const k=todayKey();
+  if(document.hidden||S.mode!=='day'||!S.day||S.day.key!==k||S.playing||S.popup) return;
+  if(document.activeElement&&document.activeElement.tagName==='INPUT'||$('#stays .picker')) return;
+  try{
+    const before=JSON.stringify(S.raw[k]);
+    await loadMonth(k.slice(0,7));
+    if(JSON.stringify(S.raw[k])!==before&&S.days.has(k)){ renderCal(); showDay(k,false,true); }
+  }catch(e){ console.warn('live refresh',e); }
+}
+setInterval(live,LIVE_EVERY*1000);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) live(); });
+
+/* ---------- theme + map style (menu behind the button next to "Traces") ---------- */
+const THEME_ICON={
+  auto:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>',
+  light:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>',
+  dark:'<svg viewBox="0 0 16 16"><path d="M13.5 10.2A6 6 0 0 1 5.8 2.5a6 6 0 1 0 7.7 7.7z" fill="currentColor"/></svg>',
+};
+const MAPS={auto:['Match theme','Positron / Fiord'],positron:['Positron','light, calm'],bright:['Bright','colourful, classic'],
+  liberty:['Liberty','detailed, 3D buildings'],fiord:['Fiord','soft dark'],dark:['Dark','darkest']};
+let mapStyle=styleUrl();
+const store=(k,v)=>{ try{ v==='auto'?localStorage.removeItem(k):localStorage.setItem(k,v); }catch(e){} };
+function applyTheme(){
+  if(theme==='auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme=theme;
+  $('#themeColor').content=dark.matches?'#0f172a':'#f8fafc';
+  $('#themeBtn').innerHTML=THEME_ICON[theme];
+  renderMenu();
+  if(styleUrl()===mapStyle) return;   // only restyle the map when its style really changes
+  mapStyle=styleUrl(); map.setStyle(mapStyle,{diff:false});   // full reload, so our layers get re-added
+  map.once('style.load',()=>{ addLayers(); if(S.mode==='month') showMonth(); else if(S.mode==='week') showWeek(S.week,false); else if(S.day) showDay(S.day.key,false,true); });
+}
+function renderMenu(){
+  $('#menu').innerHTML='<div class="mh">Theme</div><div class="seg">'+['auto','light','dark'].map(t=>`<button data-t="${t}" class="${t===theme?'on':''}">${THEME_ICON[t]} ${t[0].toUpperCase()+t.slice(1)}</button>`).join('')+'</div>'+
+    '<div class="mh">Map</div>'+Object.entries(MAPS).map(([k,[n,d]])=>`<button class="mi${k===mapPref?' on':''}" data-m="${k}"><b>${n}</b><span>${d}</span></button>`).join('');
+  $('#menu').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ theme=b.dataset.t; store('traces-theme',theme); applyTheme(); });
+  $('#menu').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ mapPref=b.dataset.m; store('traces-map',mapPref); applyTheme(); });
+}
+$('#themeBtn').title='Theme and map style';
+$('#themeBtn').onclick=e=>{ e.stopPropagation(); $('#menu').hidden=!$('#menu').hidden; };
+$('#menu').onclick=e=>e.stopPropagation();
+document.addEventListener('click',()=>{ $('#menu').hidden=true; });
+sysDark.addEventListener('change',()=>{ if(theme==='auto') applyTheme(); });
+applyTheme();
+
+/* ---------- phones: drag the panel like a bottom sheet ---------- */
+(()=>{
+  const panel=$('#panel'), grab=$('#grab'), root=document.documentElement;
+  const snaps=()=>[150, Math.round(innerHeight*.46), Math.round(panel.getBoundingClientRect().bottom-16)];
+  let idx=1, y0=0, h0=0, moved=false;
+  const set=h=>root.style.setProperty('--sheet',h+'px');
+  const sizeTl=()=>root.style.setProperty('--tl',$('#timeline').offsetHeight+'px');
+  addEventListener('resize',()=>{ sizeTl(); if(mobile()) set(snaps()[idx]); }); sizeTl();
+  grab.addEventListener('pointerdown',e=>{ if(!mobile()) return; y0=e.clientY; h0=panel.getBoundingClientRect().height; moved=false; panel.classList.add('dragging'); grab.setPointerCapture(e.pointerId); });
+  grab.addEventListener('pointermove',e=>{ if(!panel.classList.contains('dragging')) return; const dy=y0-e.clientY; if(Math.abs(dy)>6) moved=true; set(Math.max(110,Math.min(snaps()[2],h0+dy))); });
+  grab.addEventListener('pointerup',()=>{
+    if(!panel.classList.contains('dragging')) return; panel.classList.remove('dragging');
+    const s=snaps(), h=panel.getBoundingClientRect().height;
+    idx=moved?s.reduce((b,v,i)=>Math.abs(v-h)<Math.abs(s[b]-h)?i:b,0):(idx+1)%3;
+    set(s[idx]);
+  });
+})();
+
+/* ---------- events ---------- */
+$('#play').innerHTML=ICON_PLAY;
+$('#play').onclick=()=>S.playing?pause():play();
+$('#speed').onclick=()=>{ S.speed=S.speed>=4?1:S.speed*2; $('#speed').textContent=S.speed+'×'; };
+$('#prev').onclick=()=>shiftDay(-1);
+$('#next').onclick=()=>shiftDay(1);
+$('#mPrev').onclick=()=>goMonth(-1);
+$('#mNext').onclick=()=>goMonth(1);
+document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+$('#cal').onclick=e=>{ const k=e.target.dataset&&e.target.dataset.k; if(k&&S.days.has(k)){ if(S.mode!=='day') setMode('day'); showDay(k); } };
+$('#bar').onclick=e=>{ const D=S.day; if(!D) return; pause(); closePopup(); const r=$('#bar').getBoundingClientRect(); const t=D.ds+(e.clientX-r.left)/r.width*86400; seek(tToS(D,Math.max(D.start,Math.min(D.end,t))),false); };
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return;
+  if(e.key==='ArrowLeft') shiftDay(-1); else if(e.key==='ArrowRight') shiftDay(1);
+  else if(e.key===' '){ e.preventDefault(); S.playing?pause():play(); }
+  else if(e.key==='Escape') closePopup(); });
+
+/* ---------- start ---------- */
+function showEmpty(title,msg){ $('#empty').innerHTML=`<div class="glass"><b>${esc(title)}</b><p class="hint">${esc(msg)}</p></div>`; $('#empty').style.display='grid'; }
+async function start(){
+  const want=/^\d{4}-\d{2}-\d{2}$/.test(params.get('day')||'')?params.get('day'):null;
+  try{
+    await loadMonth(want?want.slice(0,7):todayKey().slice(0,7));
+    // nothing this month yet? jump to the latest month with data
+    if(!S.days.size&&S.months.length) await loadMonth(S.months[S.months.length-1]);
+  }catch(e){
+    console.warn(e);
+    return showEmpty("Can't reach the brain",'The analysis service (traces-brain) did not answer. Try: docker compose restart brain');
+  }
+  renderCal();
+  const ks=dataKeys();
+  if(!ks.length) return showEmpty('No points yet','Open OwnTracks on your phone and tap the publish arrow. Points appear here within seconds.');
+  $('#empty').style.display='none';
+  showDay(want&&S.days.has(want)?want:ks[ks.length-1]);
+}
+
+map.on('load',()=>{ addLayers(); start(); });
+</script>
+</body>
+</html>

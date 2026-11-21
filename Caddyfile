@@ -1,0 +1,32 @@
+# One port for everything:
+#   /pub        → OwnTracks Recorder (the phone app posts here)
+#   /api/*      → OwnTracks Recorder API (raw points, used by the map)
+#   /brain/*    → traces brain (stops, trips, places)
+#   /config.js  → settings for the page, from .env
+#   everything else → the map page
+:80 {
+	# Before you open this to the internet, turn on a password: set TRACES_AUTH_USER and
+	# TRACES_AUTH_HASH in .env (see README), then remove the # in front of the 3 lines below.
+	# basic_auth {
+	# 	{$TRACES_AUTH_USER} {$TRACES_AUTH_HASH}
+	# }
+
+	handle /pub* {
+		reverse_proxy recorder:8083
+	}
+	handle /api/* {
+		reverse_proxy recorder:8083
+	}
+	handle_path /brain/* {
+		reverse_proxy brain:8090
+	}
+	handle /config.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "no-store"
+		respond `window.TRACES_CONFIG = {tz: "{$TRACES_TZ:UTC}"};`
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}

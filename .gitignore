@@ -1,0 +1,8 @@
+# Your settings and your location history: never in git
+.env
+data/*
+!data/.gitkeep
+
+.DS_Store
+__pycache__/
+*.pyc
