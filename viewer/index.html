@@ -916,12 +916,19 @@ function tAt(D,v){   // "HH:MM" on day D → timestamp (also right on the days t
   const [h,m]=v.split(':').map(Number); let t=D.ds+h*3600+m*60;
   const [h2,m2]=hhmm(t).split(':').map(Number); return t+((h*60+m)-(h2*60+m2))*60;
 }
+function addTimes(A){   // the times the editor starts with
+  const g=A.g, now=Math.floor(Date.now()/1000), r=t=>Math.round(t/60)*60, stay=g.type==='stay';
+  if(A.kind==='trip'){   // you left when the stop ended (from a stop), or when the one before ended (from "no data")
+    let from=stay?g.end:g.start;
+    if(from>now-120) from=now-1800;   // the stop you're at right now
+    A.from=r(from); A.to=r(Math.min(now,from+1800,stay?Infinity:g.end));
+  } else if(stay){ A.from=r(g.start+(Math.min(g.end,now)-g.start)/3); A.to=r(Math.min(g.end,now,A.from+1800)); }
+  else { A.from=r(g.start); A.to=r(Math.min(g.end,now,g.start+1800)); }
+}
 function startAdd(D,g,row){
   clearLeg(); closePopup(); pause();
-  const now=Math.floor(Date.now()/1000), e0=Math.min(g.end,now), r=t=>Math.round(t/60)*60;
-  const trip=g.type!=='stay';
-  const from=r(trip?Math.max(g.start,e0-1800):g.start+(e0-g.start)/3), to=r(trip?e0:Math.min(e0,from+1800));
-  const A=S.add={D,g,li:document.createElement('li'),kind:trip?'trip':'stop',mode:'walk',from,to,at:posAt(D,(from+to)/2)};
+  const A=S.add={D,g,li:document.createElement('li'),kind:g.type!=='stay'?'trip':'stop',mode:'walk'};
+  addTimes(A); A.at=posAt(D,(A.from+A.to)/2);
   A.li.className='editor'; row.after(A.li); A.li.onclick=e=>e.stopPropagation();
   A.click=e=>{ if(A.kind!=='stop') return; A.at={lat:e.lngLat.lat,lon:e.lngLat.lng}; A.mk.setLngLat(e.lngLat); };
   map.on('click',A.click);
@@ -938,11 +945,11 @@ function renderAdd(){
   h+='<div class="acts"><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
   A.li.innerHTML=h;
   const on=(q,f)=>A.li.querySelectorAll(q).forEach(b=>b.onclick=e=>{ e.stopPropagation(); f(b.dataset); });
-  on('[data-k]',d=>{ A.kind=d.k; renderAdd(); });
+  on('[data-k]',d=>{ A.kind=d.k; if(!A.typed) addTimes(A); renderAdd(); });
   on('[data-m]',d=>{ A.mode=d.m; renderAdd(); });
   on('[data-cancel]',()=>stopAdd());
   on('[data-save]',saveAdd);
-  A.li.querySelectorAll('[data-t]').forEach(inp=>inp.onchange=()=>{ if(inp.value){ A[inp.dataset.t]=tAt(D,inp.value); drawAdd(); } });
+  A.li.querySelectorAll('[data-t]').forEach(inp=>inp.onchange=()=>{ if(inp.value){ A[inp.dataset.t]=tAt(D,inp.value); A.typed=true; drawAdd(); } });
   [A.mk,A.ma,A.mb].forEach(m=>m&&m.remove()); A.mk=A.ma=A.mb=null;
   if(!stop){   // A = where you left from, B = where you arrived: drag them if that was not the stop next to it
     const mk=(lbl,key)=>{
