@@ -9,7 +9,8 @@ traces_api.py — small service that runs next to the Traces page.
                rewrites the notes and returns the new places.json
   GET  /names  → your own names (my-places.json)
   GET  /regions.otrw  → your named places as OwnTracks regions (open it on the phone)
-  POST /trips  {"start":…, "end":…, "mode":"metro"}  → corrects how you moved on that leg
+  POST /trips  {"start":…, "end":…, "mode":"metro"}  → sets how you moved between start
+               and end: a whole leg, or part of one, which cuts it there
                (saved in my-trips.json; empty mode = back to the automatic guess)
 
 It also runs traces_brain.py every 30 minutes (notes + OpenStreetMap names), so no cron job
@@ -121,12 +122,9 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             T = brain.TRIPS
             items = json.loads(T.read_text(encoding="utf-8")) if T.exists() else []
-            # drop older corrections that mostly cover this leg
-            items = [f for f in items if min(f["end"], end) - max(f["start"], start) < (end - start) / 2]
-            if mode:
-                items.append({"start": start, "end": end, "mode": mode})
+            items = brain.set_fix(items, start, end, mode)
             tmp = T.with_suffix(".tmp")
-            tmp.write_text(json.dumps(sorted(items, key=lambda f: f["start"]), indent=1), encoding="utf-8")
+            tmp.write_text(json.dumps(items, indent=1), encoding="utf-8")
             tmp.replace(T)
         print(f"trip {start}-{end} → {mode or '(automatic)'}", flush=True)
         threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()  # notes, in the background

@@ -47,6 +47,7 @@ WORK_MIN = 6 * 3600         # s of weekday 09-17 needed to call a place Work
 CELL_ACC = 500           # m: a fix this rough means GPS was lost (underground, inside a train)
 PRESSURE_STEP = 0.06     # kPa within 3 min ≈ 5 m up/down: stairs into a station (only used in vehicles)
 LEG_MIN_SEC, LEG_MIN_M = 180, 300   # shorter legs are folded into their neighbour
+FIX_MIN_SEC = 20         # s: leftovers of your corrections shorter than this are dropped
 # ------------------------------
 
 MODES = {"walk": "🚶 walk", "bike": "🚲 bike", "bus": "🚌 bus/tram", "metro": "🚇 metro",
@@ -233,6 +234,56 @@ def rail_hint(raw, raw_t, start, end):
     return any(abs(b["p"] - a["p"]) >= PRESSURE_STEP and 0 < b["tst"] - a["tst"] <= 180 for a, b in zip(ps, ps[1:]))
 
 
+def run_dist(run, t0, t1):
+    """Metres travelled between t0 and t1, also when they fall between two points."""
+    d = 0
+    for a, b in zip(run, run[1:]):
+        dt, o, m = b["tst"] - a["tst"], min(b["tst"], t1) - max(a["tst"], t0), hav(a, b)
+        if dt > 0 and o > 0 and m / dt < 70:
+            d += m * o / dt
+    return d
+
+
+def apply_exact(legs, run, fixes):
+    """Corrections made with the A/B handles: the mode of exactly start..end, so a leg is cut there."""
+    for f in fixes:
+        if not f.get("exact"):
+            continue
+        out = []
+        for g in legs:
+            a, b = max(g["start"], f["start"]), min(g["end"], f["end"])
+            if a >= b:
+                out.append(g)
+                continue
+            # a leftover of a few seconds (stops move a little as points arrive) belongs to the correction
+            a = g["start"] if a - g["start"] < FIX_MIN_SEC else a
+            b = g["end"] if g["end"] - b < FIX_MIN_SEC else b
+            for s, e, fixed in ((g["start"], a, False), (a, b, True), (b, g["end"], False)):
+                if e > s:
+                    p = dict(g, start=s, end=e, dist=run_dist(run, s, e))
+                    if fixed:
+                        p["mode"], p["fixed"] = f["mode"], True
+                    out.append(p)
+        legs = out
+    return legs
+
+
+def set_fix(fixes, start, end, mode):
+    """The corrections after setting start..end to mode ("" = automatic again). Older corrections
+    keep the parts outside start..end, so changing half of a leg leaves the other half alone."""
+    out = []
+    for f in fixes:
+        if f["end"] <= start or f["start"] >= end:
+            out.append(f)
+            continue
+        for s, e in ((f["start"], start), (end, f["end"])):
+            if e - s >= FIX_MIN_SEC:
+                out.append({"start": s, "end": e, "mode": f["mode"], "exact": True})
+    if mode:
+        out.append({"start": start, "end": end, "mode": mode, "exact": True})
+    return sorted(out, key=lambda f: f["start"])
+
+
 def classify_legs(run, raw, raw_t, fixes):
     """Split one trip into legs (e.g. 🚲 1 km → 🚇 4 km → 🚶 0.3 km)."""
     legs = []
@@ -284,11 +335,12 @@ def classify_legs(run, raw, raw_t, fixes):
         kmh = g["dist"] / sec * 3.6 if sec > 0 else 0
         if g["mode"] == "vehicle":
             g["mode"] = "metro" if rail_hint(raw, raw_t, g["start"], g["end"]) else "train" if kmh >= 40 else "bus"
-    # your corrections win (a correction covers a leg if it overlaps at least half of it)
+    # your corrections win. Older ones (no "exact") cover a leg if they overlap at least half of it
     for g in legs:
         for f in fixes:
-            if min(g["end"], f["end"]) - max(g["start"], f["start"]) >= (g["end"] - g["start"]) / 2:
+            if not f.get("exact") and min(g["end"], f["end"]) - max(g["start"], f["start"]) >= (g["end"] - g["start"]) / 2:
                 g["mode"], g["fixed"] = f["mode"], True
+    legs = apply_exact(legs, run, fixes)
     out = []
     for g in legs:
         if out and out[-1]["mode"] == g["mode"]:

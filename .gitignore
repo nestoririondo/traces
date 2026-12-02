@@ -7,3 +7,6 @@ data/*
 __pycache__/
 *.pyc
 demo/data/
+
+# wakepi-only local port override
+docker-compose.override.yml

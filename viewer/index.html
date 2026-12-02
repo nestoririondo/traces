@@ -94,7 +94,27 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .stays li.gap .dot{width:2px;margin-left:10px;background:repeating-linear-gradient(var(--stay) 0 3px,transparent 3px 6px)}
   .stays li.gap .nm{font-style:italic}
   .stays li.leg .fx{color:var(--b);font-size:11px;margin-left:4px}
-  .stays li.leg .ed{opacity:0;margin-left:4px;transition:.15s} .stays li.leg:hover .ed{opacity:.7}
+  .stays li.leg .ed{font-size:12px;color:var(--muted);padding:3px 8px;border-radius:7px;opacity:0;transition:.15s}
+  .stays li.leg:hover .ed,.stays li.leg.sel .ed,.stays li.leg .ed:focus-visible{opacity:1} .stays li.leg .ed:hover{background:var(--chip);color:var(--ink)}
+  .stays li.leg.sel{background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--b);padding-top:6px;padding-bottom:6px}
+  .stays li.leg.sel .nm{color:var(--ink);font-weight:560}
+  .stays li.hide{display:none}
+  .stays li.editor{display:block;cursor:default;padding:12px;margin:4px 0;background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--b);border-radius:12px}
+  .editor .eh{font-size:13px;font-weight:600} .editor .hint{margin:2px 0 10px}
+  .pt{display:flex;align-items:center;gap:6px;font-size:13px;font-variant-numeric:tabular-nums}
+  .pt b{width:22px;height:22px;flex:none;border-radius:50%;background:var(--ink);color:var(--solid);display:grid;place-items:center;font-size:11px}
+  .pt span{flex:1} .pt small{color:var(--muted);font-size:11.5px;margin-left:5px}
+  .editor button{color:var(--ink)} .editor button:disabled{opacity:.35;cursor:default}
+  .pt button{min-width:30px;height:28px;border-radius:7px;background:var(--chip);font-size:13px}
+  .part{margin:3px 0 3px 10px;padding:5px 0 5px 14px;border-left:3px solid var(--stay)}
+  .part .ms{display:flex;gap:3px} .part .ms button{flex:1;min-width:0;height:32px;padding:0;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:15px}
+  .part .ms button.cur{border-color:var(--b);background:var(--b);color:#fff}
+  .part .pl{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);margin-top:4px}
+  .part .add{font-size:12px;font-weight:600;color:var(--b);padding:4px 8px;border-radius:7px} .part .add:hover{background:var(--chip)}
+  .acts{position:sticky;bottom:-14px;display:flex;gap:8px;margin:10px -12px -12px;padding:10px 12px;background:var(--solid);border-radius:0 0 12px 12px;box-shadow:inset 0 0 0 1.5px var(--b)}
+  .acts button{flex:1;height:36px;border-radius:9px;background:var(--chip);font-size:13px;font-weight:600} .acts .save{background:var(--b);color:#fff}
+  .hnd.end{width:24px;height:24px;cursor:default;opacity:.75}
+  .hnd{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--solid);display:grid;place-items:center;font-size:13px;font-weight:700;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(0,0,0,.35);cursor:grab;touch-action:none;z-index:3}
   .picker{display:flex;flex-wrap:wrap;gap:4px;padding:2px 0}
   .picker button{font-size:12px;padding:3px 7px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink)}
   .picker button:hover,.picker button.cur{border-color:var(--b);box-shadow:0 0 0 2px rgba(99,102,241,.18)}
@@ -233,6 +253,7 @@ const S = { month:null, months:[], places:{}, days:new Map(), raw:{}, day:null, 
 
 const fDate = new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'});
 const fTime = new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
+const fSec = new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const fLong = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
 const fShort = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
 const fMonth = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',month:'long',year:'numeric'});
@@ -342,13 +363,16 @@ function addLayers(){
   map.addSource('legs',{type:'geojson',data:empty});
   map.addLayer({id:'legs-case',type:'line',source:'legs',layout:vis,paint:{'line-color':caseColor,'line-width':['interpolate',['linear'],['zoom'],10,5,16,11],'line-opacity':.95}});
   map.addLayer({id:'legs',type:'line',source:'legs',layout:vis,paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,2.5,16,6]}});
+  map.addSource('sel',{type:'geojson',data:empty});
+  map.addLayer({id:'sel-case',type:'line',source:'sel',layout:vis,paint:{'line-color':mapDark()?'#f8fafc':'#0f172a','line-width':['interpolate',['linear'],['zoom'],10,8,16,16]}});
+  map.addLayer({id:'sel',type:'line',source:'sel',layout:vis,paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,4.5,16,10]}});
   map.addSource('trail',{type:'geojson',data:empty});
   map.addLayer({id:'trail',type:'line',source:'trail',layout:vis,paint:{'line-color':mapDark()?'#f8fafc':'#0f172a','line-width':['interpolate',['linear'],['zoom'],10,3,16,7],'line-opacity':.9}});
 }
-const DAY_LAYERS=['route','legs-case','legs','trail'];
+const DAY_LAYERS=['route','legs-case','legs','trail','sel-case','sel'];
 
 function setMode(m){
-  S.mode=m; S.place=null; pause(); closePopup();
+  S.mode=m; S.place=null; pause(); closePopup(); clearLeg();
   document.body.className=m;
   document.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
   const lines=m!=='month';
@@ -380,7 +404,7 @@ function drawStays(D){
     const el=document.createElement('div'); el.className='stay-m'+((s.end-s.start)>=3*3600?' big':'');
     const size=14+Math.sqrt((s.end-s.start)/maxD)*34;
     el.innerHTML=`<div class="halo" style="width:${size}px;height:${size}px"></div><div class="lbl">${esc(s.name)} · ${dur(s.end-s.start)}</div>`;
-    el.onclick=e=>{ e.stopPropagation(); focusStay(D,idx,true); };
+    el.onclick=e=>{ if(S.edit) return; e.stopPropagation(); focusStay(D,idx,true); };
     S.markers.push(new maplibregl.Marker({element:el}).setLngLat([s.lon,s.lat]).addTo(map));
   });
 }
@@ -534,13 +558,13 @@ function renderCal(){
 
 function legRow(L,n){
   const m=MODES[L.mode]||MODES.walk;
-  return `<li class="move leg fade" data-s="${L.start}" data-e="${L.end}" data-m="${L.mode}" style="animation-delay:${n*35}ms" title="Tap to correct how you moved">`+
-    `<span class="dot" style="background:${m.c}"></span><span class="nm">${m.e} ${m.l} · ${km(L.dist)} · ${dur(L.end-L.start)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}<span class="ed">✎</span></span><span></span></li>`;
+  return `<li class="move leg fade" data-s="${L.start}" style="animation-delay:${n*35}ms">`+
+    `<span class="dot" style="background:${m.c}"></span><span class="nm">${m.e} ${m.l} · ${km(L.dist)} · ${dur(L.end-L.start)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}</span><button class="ed" title="Edit this trip">✎</button></li>`;
 }
 
 function showDay(k,anim=true,keepView=false){
   const D=S.days.get(k); if(!D) return;
-  pause(); closePopup(); S.day=D; S.s=0; S.place=null;
+  pause(); closePopup(); clearLeg(); S.day=D; S.s=0; S.place=null;
   const open=D.stays.some(s=>s.ongoing)&&k===todayKey();
   $('#title').innerHTML=`${fLong.format(keyDate(k))}<small>${hhmm(D.start)} – ${open?'now':endTime(D,D.end)} · ${D.pts.length} points${D.gap>=1800?' · '+dur(D.gap)+' without data':''}</small>`;
   stats([[km(D.dist),'Travelled'],[dur(D.moving),'On the move'],[D.stays.length,'Stops'],[D.stays.length?dur(Math.max(...D.stays.map(s=>s.end-s.start))):'—','Longest stay']]);
@@ -553,14 +577,18 @@ function showDay(k,anim=true,keepView=false){
       h+=`<li class="fade" data-i="${idx}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}<button class="ren" title="Rename this place everywhere">✎</button></div><div class="tm">${hhmm(g.start)} – ${until}</div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
     } else if(g.type==='gap'){
       h+=`<li class="move gap fade" style="animation-delay:${n++*35}ms"><span class="dot"></span><span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist)+' apart':''}</span><span></span></li>`;
-    } else if(g.dist>=150){
-      g.legs.filter(L=>L.dist>=100||g.legs.length===1).forEach(L=>{ h+=legRow(L,n++); });
+    } else if(g.dist>=150||g.legs.some(L=>L.fixed)){
+      g.legs.filter(L=>L.dist>=100||L.fixed||g.legs.length===1).forEach(L=>{ h+=legRow(L,n++); });
     }
   });
   $('#stays').innerHTML=h||'<li class="hint">Not enough points to detect stops yet.</li>';
   $('#stays').querySelectorAll('li[data-i]').forEach(li=>li.onclick=()=>focusStay(D,+li.dataset.i,false));
   $('#stays').querySelectorAll('.ren').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startRename(D,+b.closest('li').dataset.i); });
-  $('#stays').querySelectorAll('li.leg').forEach(li=>li.onclick=()=>pickMode(li));
+  $('#stays').querySelectorAll('li.leg').forEach(li=>{
+    const L=D.legs.find(x=>x.start===+li.dataset.s);
+    li.onclick=()=>{ if(S.edit) return; S.leg===L?clearLeg():selectLeg(D,L); };
+    li.querySelector('.ed').onclick=e=>{ e.stopPropagation(); editLeg(D,L); };
+  });
   drawTimeline(D);
   if(S.mode!=='day') return;
   drawStays(D); if(!keepView) fit(geoPts(D),anim);
@@ -572,22 +600,148 @@ function showDay(k,anim=true,keepView=false){
   if(params.get('day')!==k){ params.set('day',k); history.replaceState(null,'','?'+params); }
 }
 
-/* ---------- correcting how you moved ---------- */
-function pickMode(li){
-  if(li.querySelector('.picker')) return;
-  pause();
-  const cur=li.dataset.m, nm=li.querySelector('.nm');
-  nm.innerHTML='<div class="picker">'+Object.entries(MODES).map(([k,m])=>`<button data-v="${k}" class="${k===cur?'cur':''}">${m.e} ${m.l}</button>`).join('')+'<button data-v="" title="Back to the automatic guess">↺ auto</button></div>';
-  nm.querySelectorAll('button').forEach(b=>b.onclick=async e=>{
-    e.stopPropagation();
-    nm.querySelectorAll('button').forEach(x=>x.disabled=true);
-    try{
-      await post('brain/trips',{start:+li.dataset.s,end:+li.dataset.e,mode:b.dataset.v});
-      const k=S.day.key; await loadMonth(S.month); showDay(k,false,true);
-      toast(b.dataset.v?`Saved: ${MODES[b.dataset.v].e} ${MODES[b.dataset.v].l}`:'Back to the automatic guess');
-    }catch(err){ toast('Could not save: '+err.message); showDay(S.day.key,false,true); }
-  });
+/* ---------- selecting a leg ---------- */
+const legLi = L => $(`#stays li.leg[data-s="${L.start}"]`);
+function clearLeg(){
+  stopEdit();
+  if(!S.leg) return;
+  const li=legLi(S.leg); if(li) li.classList.remove('sel');
+  S.leg=null; map.getSource('sel').setData(empty);
+  if(S.mode==='day') map.setPaintProperty('legs','line-opacity',1);
 }
+function selectLeg(D,L,move=true){
+  clearLeg(); pause(); closePopup();
+  seek(tToS(D,L.start+1),false);   // first, because it resets the line opacity
+  S.leg=L; map.getSource('trail').setData(empty);
+  map.getSource('sel').setData(legLine(D,L));
+  map.setPaintProperty('legs','line-opacity',.3);
+  const li=legLi(L); if(li){ li.classList.add('sel'); li.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+  if(move) fit([posAt(D,L.start),...D.pts.filter(p=>p.tst>L.start&&p.tst<L.end),posAt(D,L.end)]);
+}
+
+/* ---------- correcting how you moved ----------
+   ✎ opens the whole trip (from one stop to the next) as points A, B, C… with a way of moving between each
+   two. It's a draft: nothing is stored until Save. */
+const STEP=30, MIN_PART=30;   // seconds: one tap on − / +; shortest part
+const partColor = m => m?MODES[m].c:'#94a3b8';
+function stopEdit(){
+  const E=S.edit; if(!E) return; S.edit=null;
+  E.mk.forEach(m=>m.remove()); map.off('click',E.click); E.li.remove();
+  document.querySelectorAll('#stays li.hide').forEach(x=>x.classList.remove('hide'));
+}
+function cancelEdit(){ const E=S.edit; if(E) selectLeg(E.D,E.L,false); }
+function editDirty(){
+  const E=S.edit; if(!E) return false;
+  return JSON.stringify([E.pts,E.modes])!==E.orig;
+}
+function editLeg(D,L){
+  const seg=D.segs.find(g=>g.type==='move'&&g.legs.includes(L));
+  selectLeg(D,L,false);
+  const E=S.edit={D,L,seg,mk:[],pts:[seg.start,...seg.legs.slice(1).map(x=>x.start),seg.end],
+    modes:seg.legs.map(x=>x.mode),cur:seg.legs.indexOf(L),li:document.createElement('li')};
+  E.orig=JSON.stringify([E.pts,E.modes]);
+  // every spot a point may stand on: what the phone recorded, and steps in between (those can be far apart)
+  const ts=new Set([...E.pts,...D.pts.map(p=>p.tst).filter(t=>t>seg.start&&t<seg.end)]);
+  for(let t=seg.start;t<seg.end;t+=10) ts.add(t);
+  E.spots=[...ts].sort((a,b)=>a-b).map(t=>({t,...posAt(D,t)}));
+  const rows=seg.legs.map(legLi).filter(Boolean);
+  E.li.className='editor'; rows[0].before(E.li); rows.forEach(r=>r.classList.add('hide'));
+  E.li.onclick=e=>e.stopPropagation();
+  E.click=e=>{   // a tap on the route adds a point there; if it passes there twice, the part you're working on wins
+    const c=near(E.spots,e.point), m=Math.min(...c.map(x=>x.d));
+    if(m>30) return;
+    const hit=c.filter(x=>x.d<=m+6), inCur=hit.filter(x=>x.t>E.pts[E.cur]&&x.t<E.pts[E.cur+1]);
+    addPoint((inCur.length?inCur:hit).reduce((a,x)=>x.d<a.d?x:a).t);
+  };
+  map.on('click',E.click);
+  renderEdit();
+  fit(E.spots);
+  E.li.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+const near=(spots,pt)=>spots.map(s=>{ const q=map.project([s.lon,s.lat]); return {t:s.t,d:Math.hypot(q.x-pt.x,q.y-pt.y)}; });
+function addPoint(t){
+  const E=S.edit, i=E.pts.findIndex((p,k)=>t>=p&&t<=E.pts[k+1]);
+  if(i<0||E.pts[i+1]-E.pts[i]<2*MIN_PART) return toast('Too short to split');
+  t=Math.round(Math.max(E.pts[i]+MIN_PART,Math.min(E.pts[i+1]-MIN_PART,t)));
+  E.pts.splice(i+1,0,t); E.modes.splice(i,0,E.modes[i]); E.cur=i+1;
+  renderEdit();
+}
+function renderEdit(){
+  const E=S.edit, last=E.pts.length-1, name=i=>String.fromCharCode(65+i);
+  E.mk.forEach(m=>m.remove()); E.mk=[];
+  let h='<div class="eh">Edit this trip</div><div class="hint">Tap the route to add a point. Drag points to move them.</div>';
+  E.pts.forEach((t,i)=>{
+    const inner=i>0&&i<last;
+    h+=`<div class="pt"><b>${name(i)}</b><span></span>`+(inner?`<button data-st="-1" data-i="${i}" title="30 s earlier">−</button><button data-st="1" data-i="${i}" title="30 s later">+</button><button data-rm="${i}" title="Remove this point">✕</button>`:'')+'</div>';
+    if(i<last) h+=`<div class="part" style="border-color:${partColor(E.modes[i])}"><div class="ms">`+
+      Object.entries(MODES).map(([k,m])=>`<button data-p="${i}" data-v="${k}" class="${k===E.modes[i]?'cur':''}" title="${m.l}" aria-label="${m.l}">${m.e}</button>`).join('')+
+      `<button data-p="${i}" data-v="" class="${E.modes[i]?'':'cur'}" title="Automatic guess">↺</button></div>`+
+      `<div class="pl"><span></span><button class="add" data-add="${i}">+ Add point</button></div></div>`;
+  });
+  h+='<div class="acts"><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
+  E.li.innerHTML=h;
+  E.pts.forEach((t,i)=>{
+    const inner=i>0&&i<last, el=document.createElement('div');
+    el.className='hnd'+(inner?'':' end'); el.textContent=name(i);
+    el.onclick=e=>e.stopPropagation();
+    const mk=new maplibregl.Marker({element:el,draggable:inner}).setLngLat([0,0]).addTo(map);
+    if(inner) mk.on('drag',()=>{
+      const free=E.spots.filter(s=>s.t>=E.pts[i-1]+MIN_PART&&s.t<=E.pts[i+1]-MIN_PART);   // stays between its neighbours
+      if(free.length) movePoint(i,near(free,map.project(mk.getLngLat())).reduce((a,x)=>x.d<a.d||(x.d===a.d&&Math.abs(x.t-E.pts[i])<Math.abs(a.t-E.pts[i]))?x:a).t);
+      else movePoint(i,E.pts[i]);
+    });
+    E.mk.push(mk);
+  });
+  const on=(q,f)=>E.li.querySelectorAll(q).forEach(b=>b.onclick=e=>{ e.stopPropagation(); f(b.dataset); });
+  on('[data-v]',d=>{ E.cur=+d.p; E.modes[d.p]=d.v; renderEdit(); });
+  on('[data-add]',d=>{ const i=+d.add; addPoint((E.pts[i]+E.pts[i+1])/2); });
+  on('[data-st]',d=>movePoint(+d.i,E.pts[d.i]+d.st*STEP));
+  on('[data-rm]',d=>{ const i=+d.rm; E.pts.splice(i,1); E.modes.splice(i,1); E.cur=i-1; renderEdit(); });   // the part before it takes over
+  on('[data-cancel]',cancelEdit);
+  on('[data-save]',saveTrip);
+  updateEdit();
+}
+function movePoint(i,t){
+  const E=S.edit, lo=E.pts[i-1]+MIN_PART, hi=E.pts[i+1]-MIN_PART;
+  if(lo<=hi) E.pts[i]=Math.max(lo,Math.min(hi,t));
+  updateEdit();
+}
+function updateEdit(){   // times, markers, colours and which buttons work; no rebuild, so it's safe while dragging
+  const E=S.edit, last=E.pts.length-1;
+  E.pts.forEach((t,i)=>{ const p=posAt(E.D,t); E.mk[i].setLngLat([p.lon,p.lat]);
+    E.li.querySelectorAll('.pt')[i].querySelector('span').innerHTML=hhmm(t)+(i===0?'<small>start</small>':i===last?'<small>end</small>':''); });
+  E.li.querySelectorAll('.pl span').forEach((el,i)=>{ el.textContent=(E.modes[i]?MODES[E.modes[i]].l:'automatic')+' · '+dur(E.pts[i+1]-E.pts[i]); });
+  E.li.querySelectorAll('[data-add]').forEach((b,i)=>b.disabled=E.pts[i+1]-E.pts[i]<2*MIN_PART);
+  E.li.querySelectorAll('[data-st]').forEach(b=>{ const i=+b.dataset.i; b.disabled=+b.dataset.st<0?E.pts[i]<=E.pts[i-1]+MIN_PART:E.pts[i]>=E.pts[i+1]-MIN_PART; });
+  E.li.querySelector('[data-save]').disabled=!editDirty();
+  map.getSource('sel').setData({type:'FeatureCollection',features:E.modes.map((m,i)=>{
+    const f=legLine(E.D,{start:E.pts[i],end:E.pts[i+1],mode:m}); f.properties.c=partColor(m); return f; })});
+}
+async function saveTrip(){
+  const E=S.edit, k=E.D.key, at=E.pts[E.cur];
+  // parts you didn't touch stay automatic if they were
+  const todo=E.modes.map((mode,i)=>({start:E.pts[i],end:E.pts[i+1],mode}))
+    .filter(p=>!E.seg.legs.some(L=>L.start===p.start&&L.end===p.end&&L.mode===p.mode&&!L.fixed));
+  E.saving=true; E.li.querySelectorAll('button').forEach(b=>b.disabled=true); E.li.querySelector('[data-save]').textContent='Saving…';
+  E.mk.forEach(m=>m.setDraggable(false)); map.off('click',E.click);
+  let err=null;
+  try{ for(const p of todo) await post('brain/trips',p); }catch(e){ err=e; }
+  if(err){
+    E.saving=false; map.on('click',E.click);
+    if(S.edit===E) renderEdit();   // the draft is still there, Save again stores all of it
+    return toast('Could not save: '+err.message);
+  }
+  toast('Trip saved');
+  try{ await loadMonth(S.month); }catch(e){ stopEdit(); clearLeg(); return toast('Saved, but could not refresh. Reload the page.'); }
+  showDay(k,false,true);
+  const N=S.day.legs.find(x=>x.start<=at&&x.end>at);
+  if(N&&legLi(N)) selectLeg(S.day,N,false);
+}
+// unsaved changes: anything else you tap in the panel or timeline waits until you Save or Cancel
+document.addEventListener('click',e=>{
+  if(!S.edit||!(S.edit.saving||editDirty())||S.edit.li.contains(e.target)||!e.target.closest('#panel,#timeline')||e.target.closest('#grab')) return;
+  e.stopPropagation(); e.preventDefault(); toast('Save or cancel your changes first');
+},true);
 
 function drawTimeline(D){
   const span=86400, x=t=>Math.max(0,Math.min(100,(t-D.ds)/span*100));
@@ -636,7 +790,7 @@ const ICON_PAUSE='<svg viewBox="0 0 16 16"><rect x="3" y="2.5" width="3.5" heigh
 function pause(){ S.playing=false; $('#play').innerHTML=ICON_PLAY; }
 function play(){
   if(!S.day||S.mode!=='day') return;
-  closePopup();
+  closePopup(); clearLeg();
   if(S.s>=1) S.s=0;
   S.playing=true; $('#play').innerHTML=ICON_PAUSE;
   let last=performance.now();
@@ -645,9 +799,12 @@ function play(){
   requestAnimationFrame(tick);
 }
 
+// the white trail belongs to playback; selecting something shouldn't draw everything before it
+function hideTrail(){ map.getSource('trail').setData(empty); map.setPaintProperty('legs','line-opacity',1); }
+
 function focusStay(D,i,popup){
-  const s=D.stays[i]; pause();
-  seek(tToS(D,s.start+1),false);
+  const s=D.stays[i]; pause(); clearLeg();
+  seek(tToS(D,s.start+1),false); hideTrail();
   map.flyTo({center:[s.lon,s.lat],zoom:Math.max(map.getZoom(),15),duration:1200,essential:true});
   if(popup) openPopup(D,i);
 }
@@ -712,11 +869,14 @@ async function goMonth(dir){
 async function live(){
   const k=todayKey();
   if(document.hidden||S.mode!=='day'||!S.day||S.day.key!==k||S.playing||S.popup) return;
-  if(document.activeElement&&document.activeElement.tagName==='INPUT'||$('#stays .picker')) return;
+  if(document.activeElement&&document.activeElement.tagName==='INPUT'||S.edit) return;
   try{
     const before=JSON.stringify(S.raw[k]);
     await loadMonth(k.slice(0,7));
-    if(JSON.stringify(S.raw[k])!==before&&S.days.has(k)){ renderCal(); showDay(k,false,true); }
+    if(JSON.stringify(S.raw[k])!==before&&S.days.has(k)){
+      const sel=S.leg; renderCal(); showDay(k,false,true);
+      const N=sel&&S.day.legs.find(x=>x.start===sel.start); if(N&&legLi(N)) selectLeg(S.day,N,false);
+    }
   }catch(e){ console.warn('live refresh',e); }
 }
 setInterval(live,LIVE_EVERY*1000);
@@ -782,11 +942,12 @@ $('#mPrev').onclick=()=>goMonth(-1);
 $('#mNext').onclick=()=>goMonth(1);
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 $('#cal').onclick=e=>{ const k=e.target.dataset&&e.target.dataset.k; if(k&&S.days.has(k)){ if(S.mode!=='day') setMode('day'); showDay(k); } };
-$('#bar').onclick=e=>{ const D=S.day; if(!D) return; pause(); closePopup(); const r=$('#bar').getBoundingClientRect(); const t=D.ds+(e.clientX-r.left)/r.width*86400; seek(tToS(D,Math.max(D.start,Math.min(D.end,t))),false); };
+$('#bar').onclick=e=>{ const D=S.day; if(!D) return; pause(); closePopup(); clearLeg(); const r=$('#bar').getBoundingClientRect(); const t=D.ds+(e.clientX-r.left)/r.width*86400; seek(tToS(D,Math.max(D.start,Math.min(D.end,t))),false); };
 addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return;
+  if(S.edit){ if(e.key==='Escape'&&!S.edit.saving) cancelEdit(); return; }
   if(e.key==='ArrowLeft') shiftDay(-1); else if(e.key==='ArrowRight') shiftDay(1);
   else if(e.key===' '){ e.preventDefault(); S.playing?pause():play(); }
-  else if(e.key==='Escape') closePopup(); });
+  else if(e.key==='Escape'){ closePopup(); clearLeg(); } });
 
 /* ---------- start ---------- */
 function showEmpty(title,msg){ $('#empty').innerHTML=`<div class="glass"><b>${esc(title)}</b><p class="hint">${esc(msg)}</p></div>`; $('#empty').style.display='grid'; }
