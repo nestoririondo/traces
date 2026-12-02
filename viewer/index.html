@@ -189,6 +189,11 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .editor .ms{display:flex;gap:3px;margin:6px 0} .editor .ms button{flex:1;min-width:0;height:32px;padding:0;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:15px}
   .editor .ms button.cur{border-color:var(--b);background:var(--b);color:#fff}
   .pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#f43f5e;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(0,0,0,.35);cursor:grab}
+  .stays .tme{font:inherit;color:inherit;padding:0;border-radius:4px;cursor:text;font-variant-numeric:tabular-nums}
+  .stays .tme:hover{text-decoration:underline dotted;color:var(--ink)}
+  .stays .tmx{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:3px}
+  .stays .tmx input{font:inherit;font-size:12.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:2px 4px}
+  .stays .tmx button{font-size:12px;padding:3px 8px;border-radius:7px;background:var(--chip);color:var(--ink)} .stays .tmx button.ok{background:var(--b);color:#fff}
   .stays li:hover .ren{opacity:1} .ren:hover{background:var(--chip);color:var(--ink)}
   .ren-in{font:inherit;font-size:14px;font-weight:560;width:100%;color:var(--ink);background:var(--solid);border:1px solid var(--b);border-radius:8px;padding:3px 7px;outline:none;box-shadow:0 0 0 3px rgba(99,102,241,.15)}
   .ren-in:disabled{opacity:.6}
@@ -600,7 +605,7 @@ function showDay(k,anim=true,keepView=false){
     const gi=D.segs.indexOf(g);
     if(g.type==='stay'){ const idx=D.stays.indexOf(g.stay);
       const until=g.stay.ongoing&&k===todayKey()?'now':endTime(D,g.end);
-      h+=`<li class="fade" data-i="${idx}" data-g="${gi}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}${g.stay.edited?'<span class="edt" title="Stop set by you">✓</span>':''}<button class="ren" title="Rename this place everywhere">✎</button>${g.stay.ongoing?'':`<button class="rms" title="${g.stay.edited?'Undo: back to the automatic stops':'Not a stop: remove it'}">${g.stay.edited?'↺':'✕'}</button>`}<button class="add1" title="Add a stop or trip the phone missed">＋</button></div><div class="tm">${hhmm(g.start)} – ${until}</div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
+      h+=`<li class="fade" data-i="${idx}" data-g="${gi}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}${g.stay.edited?'<span class="edt" title="Stop set by you">✓</span>':''}<button class="ren" title="Rename this place everywhere">✎</button>${g.stay.ongoing?'':`<button class="rms" title="${g.stay.edited?'Undo: back to the automatic stops':'Not a stop: remove it'}">${g.stay.edited?'↺':'✕'}</button>`}<button class="add1" title="Add a stop or trip the phone missed">＋</button></div><div class="tm"><button class="tme" title="Change when this stop started and ended">${hhmm(g.start)} – ${until}</button></div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
     } else if(g.type==='gap'){
       h+=`<li class="move gap fade" data-g="${gi}" style="animation-delay:${n++*35}ms"><span class="dot"></span><span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist)+' apart':''}</span><span><button class="add1" title="Add a stop or trip the phone missed">＋ Add</button></span></li>`;
     } else if(g.dist>=150||g.legs.some(L=>L.fixed)){
@@ -611,6 +616,7 @@ function showDay(k,anim=true,keepView=false){
   $('#stays').querySelectorAll('li[data-i]').forEach(li=>li.onclick=()=>focusStay(D,+li.dataset.i,false));
   $('#stays').querySelectorAll('.ren').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startRename(D,+b.closest('li').dataset.i); });
   $('#stays').querySelectorAll('.add1').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startAdd(D,D.segs[+b.closest('li').dataset.g],b.closest('li')); });
+  $('#stays').querySelectorAll('.tme').forEach(b=>b.onclick=e=>{ e.stopPropagation(); editStayTimes(D,+b.closest('li').dataset.i); });
   $('#stays').querySelectorAll('.rms').forEach(b=>b.onclick=e=>{ e.stopPropagation(); askRemoveStay(D,+b.closest('li').dataset.i); });
   $('#stays').querySelectorAll('li.leg').forEach(li=>{
     const L=D.legs.find(x=>x.start===+li.dataset.s);
@@ -983,6 +989,36 @@ async function saveAdd(){
   catch(e){ A.li.querySelectorAll('button,input').forEach(b=>b.disabled=false); A.li.querySelector('[data-save]').textContent='Save'; return toast('Could not save: '+e.message); }
   stopAdd(); toast(A.kind==='stop'?'Stop added':'Trip added');
   try{ await loadMonth(S.month); renderCal(); showDay(k,false,true); }catch(e){ toast('Saved, but could not refresh. Reload the page.'); }
+}
+
+/* ---------- changing when a stop started / ended ---------- */
+function editStayTimes(D,i){
+  pause(); clearLeg();
+  const li=$(`#stays li[data-i="${i}"]`), tm=li.querySelector('.tm'), s=D.stays[i], open=s.ongoing&&D.key===todayKey();
+  tm.innerHTML=`<span class="tmx"><input type="time" data-w="start" value="${hhmm(s.start)}"> – `+
+    (open?'now':`<input type="time" data-w="end" value="${hhmm(s.end)}">`)+`<button class="ok">Save</button><button class="no">Cancel</button></span>`;
+  tm.onclick=e=>e.stopPropagation();
+  tm.querySelector('input').focus();
+  tm.querySelector('.no').onclick=()=>showDay(D.key,false,true);
+  tm.querySelectorAll('input').forEach(x=>x.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter') tm.querySelector('.ok').click(); if(e.key==='Escape') showDay(D.key,false,true); });
+  tm.querySelector('.ok').onclick=async()=>{
+    const v=w=>{ const x=tm.querySelector(`[data-w="${w}"]`); return x&&x.value?tAt(D,x.value):null; };
+    const os=s.start, oe=s.end, ns=v('start')??os, ne=open?oe:(v('end')??oe), now=Math.floor(Date.now()/1000);
+    if(!(ne>ns)) return toast('The end must be after the start');
+    if(ne>now+60) return toast('That is still in the future');
+    // longer: that time becomes this stop; shorter: it goes back to the trip next to it
+    const calls=[];
+    if(ns<os-59) calls.push({action:'add',start:ns,end:os,lat:s.lat,lon:s.lon});
+    if(ns>os) calls.push({action:'move',start:os,end:ns});
+    if(ne>oe+59) calls.push({action:'add',start:oe,end:ne,lat:s.lat,lon:s.lon});
+    if(ne<oe) calls.push({action:'move',start:ne,end:oe});
+    if(!calls.length) return showDay(D.key,false,true);
+    tm.querySelectorAll('button,input').forEach(x=>x.disabled=true); toast('Saving…');
+    try{ for(const b of calls) await post('brain/stops',b); }
+    catch(err){ toast('Could not save: '+err.message); return showDay(D.key,false,true); }
+    try{ await loadMonth(S.month); renderCal(); showDay(D.key,false,true); toast('Stop times saved'); }
+    catch(err){ toast('Saved, but could not refresh. Reload the page.'); }
+  };
 }
 
 /* ---------- removing a stop / undoing your own ---------- */
