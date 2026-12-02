@@ -13,7 +13,7 @@ traces_api.py — small service that runs next to the Traces page.
                → makes start..end a stop (at lat/lon, or where the points are), removes the stop
                there, makes room for a trip ("stretch":true also stretches the stops around it
                over a time without data; "a" / "b" {"lat","lon"}: where you left from / arrived, a stop
-               there if it is not the stop next to it), or forgets your corrections there (my-stops.json)
+               there if it is not the stop next to it), deletes the trip there ("delete-trip"), or forgets your corrections there (my-stops.json)
   POST /trips  {"start":…, "end":…, "mode":"metro"}  → sets how you moved between start
                and end: a whole leg, or part of one, which cuts it there
                (saved in my-trips.json; empty mode = back to the automatic guess)
@@ -139,8 +139,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             d = self.read_json()
             start, end, action = int(d["start"]), int(d["end"]), str(d.get("action") or "")
-            if end <= start or action not in ("add", "remove", "move", "reset"):
-                raise ValueError("need start < end and action add, remove, move or reset")
+            if end <= start or action not in ("add", "remove", "move", "reset", "delete-trip"):
+                raise ValueError("need start < end and action add, remove, move, reset or delete-trip")
             if action == "add" and end - start < 60:
                 raise ValueError("a stop needs at least a minute")
             at = None
@@ -164,11 +164,20 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             S = brain.STOPS
             items = json.loads(S.read_text(encoding="utf-8")) if S.exists() else []
-            p = brain.load_points()[0] if action == "move" or (action == "add" and not at) else None
-            items = brain.set_stop_edit(items, start, end, action, p, at)
+            p = brain.load_points()[0] if action in ("move", "delete-trip") or (action == "add" and not at) else None
+            if action == "delete-trip":
+                T = brain.TRIPS
+                fixes = json.loads(T.read_text(encoding="utf-8")) if T.exists() else []
+                items, fixes = brain.delete_trip(items, fixes, start, end, p)
+                tmp = T.with_suffix(".tmp")
+                tmp.write_text(json.dumps(fixes, indent=1), encoding="utf-8")
+                tmp.replace(T)
+            else:
+                items = brain.set_stop_edit(items, start, end, action, p, at)
             if action == "move" and stretch:  # a trip you added over a time without data: stretch the stops around it
                 for e in brain.stretch_edits(items, start, end, p, a, b):
                     items = brain.set_stop_edit(items, e["start"], e["end"], "add", at={"lat": e["lat"], "lon": e["lon"]})
+                    items = [dict(x, trip=[start, end]) if (x["start"], x["end"]) == (e["start"], e["end"]) else x for x in items]
             tmp = S.with_suffix(".tmp")
             tmp.write_text(json.dumps(items, indent=1), encoding="utf-8")
             tmp.replace(S)

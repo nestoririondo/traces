@@ -113,6 +113,7 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .part .pl{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);margin-top:4px}
   .part .add{font-size:12px;font-weight:600;color:var(--b);padding:4px 8px;border-radius:7px} .part .add:hover{background:var(--chip)}
   .acts{position:sticky;bottom:-14px;display:flex;gap:8px;margin:10px -12px -12px;padding:10px 12px;background:var(--solid);border-radius:0 0 12px 12px;box-shadow:inset 0 0 0 1.5px var(--b)}
+  .acts .del{flex:0 0 auto;padding:0 12px} .acts .del.sure{flex:1;background:#ef4444;color:#fff}
   .acts button{flex:1;height:36px;border-radius:9px;background:var(--chip);font-size:13px;font-weight:600} .acts .save{background:var(--b);color:#fff}
   .hnd.end{width:24px;height:24px;cursor:default;opacity:.75}
   .hnd{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--solid);display:grid;place-items:center;font-size:13px;font-weight:700;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(0,0,0,.35);cursor:grab;touch-action:none;z-index:3}
@@ -707,7 +708,7 @@ function renderEdit(){
       `<button data-p="${i}" data-v="" class="${E.modes[i]?'':'cur'}" title="Automatic guess">↺</button></div>`+
       `<div class="pl"><span></span><button class="add" data-add="${i}">+ Add point</button></div></div>`;
   });
-  h+='<div class="acts"><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
+  h+='<div class="acts"><button class="del" data-del title="Delete this trip">🗑</button><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
   E.li.innerHTML=h;
   E.pts.forEach((t,i)=>{
     const inner=i>0&&i<last, el=document.createElement('div');
@@ -728,6 +729,7 @@ function renderEdit(){
   on('[data-rm]',d=>{ const i=+d.rm; E.pts.splice(i,1); E.modes.splice(i,1); E.cur=i-1; renderEdit(); });   // the part before it takes over
   on('[data-cancel]',cancelEdit);
   on('[data-save]',saveTrip);
+  on('[data-del]',()=>deleteTrip());
   E.li.querySelectorAll('.tin').forEach(inp=>{
     inp.onclick=e=>e.stopPropagation();
     inp.onchange=()=>{ if(inp.value) setPointTime(+inp.dataset.ti,tAt(E.D,inp.value)); };
@@ -766,6 +768,16 @@ function updateEdit(){   // times, markers, colours and which buttons work; no r
   E.li.querySelector('[data-save]').disabled=!editDirty();
   map.getSource('sel').setData({type:'FeatureCollection',features:E.modes.map((m,i)=>{
     const f=legLine(E.D,{start:E.pts[i],end:E.pts[i+1],mode:m}); f.properties.c=partColor(m); return f; })});
+}
+async function deleteTrip(){   // first tap asks, second deletes
+  const E=S.edit, b=E.li.querySelector('[data-del]');
+  if(!b.classList.contains('sure')){ b.classList.add('sure'); b.textContent='Delete this trip?'; return; }
+  const k=E.D.key;
+  E.saving=true; E.li.querySelectorAll('button,input').forEach(x=>x.disabled=true); b.textContent='Deleting…';
+  try{ await post('brain/stops',{action:'delete-trip',start:E.seg.start,end:E.seg.end}); }
+  catch(e){ E.saving=false; if(S.edit===E) renderEdit(); return toast('Could not delete: '+e.message); }
+  stopEdit(); clearLeg(); toast('Trip deleted');
+  try{ await loadMonth(S.month); renderCal(); showDay(k,false,true); }catch(e){ toast('Deleted, but could not refresh. Reload the page.'); }
 }
 async function saveTrip(){
   const E=S.edit, k=E.D.key, at=E.pts[E.cur];

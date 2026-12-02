@@ -289,6 +289,23 @@ def set_stop_edit(edits, start, end, action, p=None, at=None):
     return sorted(out, key=lambda e: e["start"])
 
 
+def delete_trip(edits, fixes, start, end, p):
+    """Deleting the trip start..end → (stop corrections, trip corrections). A trip you added is undone
+    (also the stops it stretched or made); one the phone recorded becomes part of the stop before it."""
+    fixes = set_fix(fixes, start, end, "")
+    hit = lambda e: min(e["end"], end) - max(e["start"], start) > 0
+    mine = [e for e in edits if e.get("action") == "move" and hit(e)]
+    gone = {(e["start"], e["end"]) for e in mine}
+    edits = [e for e in edits if e not in mine and tuple(e.get("trip", ())) not in gone]
+    if mine or not any(start < x["tst"] < end for x in p):
+        return edits, fixes
+    stays = apply_stop_edits(find_stays(p), edits)
+    before = [s for s in stays if s["end"] <= start + 60]
+    after = [s for s in stays if s["start"] >= end - 60]
+    at = before[-1] if before else after[0] if after else stop_at(p, start, end)
+    return set_stop_edit(edits, start, end, "add", at={"lat": at["lat"], "lon": at["lon"]}), fixes
+
+
 def hop_class(a, b, rw, ra):
     """(walk / bike / vehicle / None, evidence?) for the step a→b. rw = all messages (also rough
     ones) in (a, b], ra = the message at a. iOS motion activity is the best hint; speed alone
