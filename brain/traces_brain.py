@@ -252,24 +252,29 @@ def apply_stop_edits(stays, edits):
     return merged
 
 
-def stretch_edits(edits, start, end, p):
-    """For a trip you added over a time without data: the stop before it lasts until you left and the
-    one after it starts when you arrived (as "add" corrections), if the phone recorded nothing between."""
+def stretch_edits(edits, start, end, p, a=None, b=None):
+    """For a trip you added: the stop before it lasts until you left and the one after it starts when
+    you arrived (as "add" corrections), over a time the phone recorded nothing. a / b = where you left
+    from / arrived, if that is not the stop next to it: then that is a stop of its own, from the last
+    thing recorded before you left (until the first thing after you arrived)."""
     stays = apply_stop_edits(find_stays(p), edits)
     tst = [x["tst"] for x in p]
-
-    def quiet(a, b):
-        return bisect.bisect_right(tst, a) >= bisect.bisect_left(tst, b)
-
     out = []
     before = [s for s in stays if s["end"] <= start]
     after = [s for s in stays if s["start"] >= end]
-    if before and start - before[-1]["end"] >= 60 and quiet(before[-1]["end"], start):
-        s = before[-1]
-        out.append({"action": "add", "start": s["end"], "end": start, "lat": round(s["lat"], 6), "lon": round(s["lon"], 6)})
-    if after and after[0]["start"] - end >= 60 and quiet(end, after[0]["start"]):
-        s = after[0]
-        out.append({"action": "add", "start": end, "end": s["start"], "lat": round(s["lat"], 6), "lon": round(s["lon"], 6)})
+    i = bisect.bisect_left(tst, start) - 1   # last point before you left
+    j = bisect.bisect_right(tst, end)        # first point after you arrived
+    # a place you chose: until/from what the phone recorded; else the stop next to it, as far as it reaches
+    t0 = max(([] if a or not before else [before[-1]["end"]]) + ([tst[i]] if i >= 0 else []), default=start)
+    t1 = min(([] if b or not after else [after[0]["start"]]) + ([tst[j]] if j < len(tst) else []), default=end)
+    quiet0 = before and (i < 0 or tst[i] <= before[-1]["end"])
+    quiet1 = after and (j >= len(tst) or tst[j] >= after[0]["start"])
+    at0 = a or (before[-1] if quiet0 else None)
+    at1 = b or (after[0] if quiet1 else None)
+    if at0 and start - t0 >= 60:
+        out.append({"action": "add", "start": t0, "end": start, "lat": round(at0["lat"], 6), "lon": round(at0["lon"], 6)})
+    if at1 and t1 - end >= 60:
+        out.append({"action": "add", "start": end, "end": t1, "lat": round(at1["lat"], 6), "lon": round(at1["lon"], 6)})
     return out
 
 

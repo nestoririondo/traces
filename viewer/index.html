@@ -891,7 +891,7 @@ function startRename(D,i){
 /* ---------- adding what the phone missed: a stop, or a trip ---------- */
 function stopAdd(){
   const A=S.add; if(!A) return; S.add=null;
-  if(A.mk) A.mk.remove(); map.off('click',A.click); A.li.remove();
+  [A.mk,A.ma,A.mb].forEach(m=>m&&m.remove()); map.off('click',A.click); A.li.remove();
   map.getSource('sel').setData(empty);
 }
 function tAt(D,v){   // "HH:MM" on day D → timestamp (also right on the days the clocks change)
@@ -914,7 +914,7 @@ function renderAdd(){
   const A=S.add, D=A.D, stop=A.kind==='stop';
   let h='<div class="eh">Add what the phone missed</div>'+
     `<div class="kind"><button data-k="stop" class="${stop?'cur':''}">🛑 A stop</button><button data-k="trip" class="${stop?'':'cur'}">➜ A trip</button></div>`+
-    `<div class="hint">${stop?'Tap the map where you were, or drag the pin.':'When you left and when you arrived. The stops around it are cut or stretched to fit.'}</div>`+
+    `<div class="hint">${stop?'Tap the map where you were, or drag the pin.':'When you left and when you arrived. Drag A and B to where you left from and arrived, if that was not the stop next to it: it becomes a stop.'}</div>`+
     `<div class="tt"><label>${stop?'From':'Left at'}<input type="time" data-t="from" value="${hhmm(A.from)}"></label><label>${stop?'Until':'Arrived at'}<input type="time" data-t="to" value="${hhmm(A.to)}"></label></div>`;
   if(!stop) h+='<div class="ms">'+Object.entries(MODES).map(([k,m])=>`<button data-m="${k}" class="${k===A.mode?'cur':''}" title="${m.l}" aria-label="${m.l}">${m.e}</button>`).join('')+'</div>';
   h+='<div class="acts"><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
@@ -925,7 +925,18 @@ function renderAdd(){
   on('[data-cancel]',()=>stopAdd());
   on('[data-save]',saveAdd);
   A.li.querySelectorAll('[data-t]').forEach(inp=>inp.onchange=()=>{ if(inp.value){ A[inp.dataset.t]=tAt(D,inp.value); drawAdd(); } });
-  if(A.mk){ A.mk.remove(); A.mk=null; }
+  [A.mk,A.ma,A.mb].forEach(m=>m&&m.remove()); A.mk=A.ma=A.mb=null;
+  if(!stop){   // A = where you left from, B = where you arrived: drag them if that was not the stop next to it
+    const mk=(lbl,key)=>{
+      const el=document.createElement('div'); el.className='hnd'; el.textContent=lbl; el.onclick=e=>e.stopPropagation();
+      const m=new maplibregl.Marker({element:el,draggable:true}).setLngLat([0,0]).addTo(map);
+      m.on('drag',()=>{ const c=m.getLngLat(); A[key]={lat:c.lat,lon:c.lng}; drawAdd(); });
+      return m;
+    };
+    A.ma=mk('A','pa'); A.mb=mk('B','pb');
+    const a=A.pa||posAt(D,A.from), b=A.pb||posAt(D,A.to);
+    fit([a,b]);
+  }
   if(stop){
     const el=document.createElement('div'); el.className='pin'; el.onclick=e=>e.stopPropagation();
     A.mk=new maplibregl.Marker({element:el,draggable:true,anchor:'bottom-left'}).setLngLat([A.at.lon,A.at.lat]).addTo(map);
@@ -937,7 +948,8 @@ function renderAdd(){
 function drawAdd(){   // a trip: straight line from where you were when you left to where you arrived
   const A=S.add; if(!A) return;
   if(A.kind!=='trip') return map.getSource('sel').setData(empty);
-  const a=posAt(A.D,A.from), b=posAt(A.D,A.to), f=line([[a.lon,a.lat],[b.lon,b.lat]]);
+  const a=A.pa||posAt(A.D,A.from), b=A.pb||posAt(A.D,A.to), f=line([[a.lon,a.lat],[b.lon,b.lat]]);
+  if(A.ma) A.ma.setLngLat([a.lon,a.lat]); if(A.mb) A.mb.setLngLat([b.lon,b.lat]);
   f.properties={c:MODES[A.mode].c}; map.getSource('sel').setData({type:'FeatureCollection',features:[f]});
 }
 async function saveAdd(){
@@ -949,7 +961,10 @@ async function saveAdd(){
   if(A.kind==='stop') calls.push(['brain/stops',{action:'add',start:A.from,end:A.to,lat:A.at.lat,lon:A.at.lon}]);
   else{
     // the server stretches the stops around it over a time without data
-    calls.push(['brain/stops',{action:'move',start:A.from,end:A.to,stretch:true}],['brain/trips',{start:A.from,end:A.to,mode:A.mode}]);
+    // A / B dragged away from the stop next to them (more than 100 m): a stop there
+    const far=(p,t)=>{ if(!p) return null; const q=posAt(D,t), m=111320*Math.hypot(p.lat-q.lat,(p.lon-q.lon)*Math.cos(q.lat*Math.PI/180)); return m>100?p:null; };
+    const ea=far(A.pa,A.from), eb=far(A.pb,A.to);
+    calls.push(['brain/stops',{action:'move',start:A.from,end:A.to,stretch:true,...(ea?{a:ea}:{}),...(eb?{b:eb}:{})}],['brain/trips',{start:A.from,end:A.to,mode:A.mode}]);
   }
   A.li.querySelectorAll('button,input').forEach(b=>b.disabled=true); A.li.querySelector('[data-save]').textContent='Saving…';
   try{ for(const [u,b] of calls) await post(u,b); }
