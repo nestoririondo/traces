@@ -76,6 +76,7 @@ def store():
 STATE = DATA / "places-state.json"
 MANUAL = DATA / "my-places.json"
 TRIPS = DATA / "my-trips.json"   # your corrections: [{"start":…, "end":…, "mode":"metro"}]
+STOPS = DATA / "my-stops.json"   # your stop corrections: [{"action":"add"|"remove", "start":…, "end":…}]
 OUT_PLACES = DATA / "places.json"
 OUT = DATA / "summaries"
 UA = "traces/1.0 (self-hosted OwnTracks summary, low volume; https://github.com/nestoririondo/traces)"
@@ -183,9 +184,16 @@ def find_stays(p):
             i = j
         else:
             i += 1
-    for a, b in zip(p, p[1:]):  # long silences without moving
+    def settled(x, y):  # y is a few minutes from x and in the same spot: x is not a point on the way
+        return y is not None and hav(x, y) < STAY_RADIUS and 180 <= abs(y["tst"] - x["tst"]) <= GAP_MIN
+
+    for k, (a, b) in enumerate(zip(p, p[1:])):  # long silences without moving
         if b["tst"] - a["tst"] >= GAP_MIN and hav(a, b) < GAP_STAY_RADIUS:
-            raw.append({"lat": a["lat"], "lon": a["lon"], "start": a["tst"], "end": b["tst"]})
+            # the phone often goes quiet on the way in (last point a few hundred metres early) and
+            # wakes up where you were: then the stop is where it woke up, not where it went quiet
+            at = b if settled(b, p[k + 2] if k + 2 < len(p) else None) and \
+                not settled(a, p[k - 1] if k else None) else a
+            raw.append({"lat": at["lat"], "lon": at["lon"], "start": a["tst"], "end": b["tst"]})
     raw.sort(key=lambda s: s["start"])
     stays = []
     for s in raw:
@@ -202,6 +210,46 @@ def find_stays(p):
             if s["end"] > s["start"]:
                 stays.append(s)
     return stays
+
+
+def stop_at(p, start, end):
+    """Where you were from start to end: the middle of the points then, or the nearest one."""
+    g = [x for x in p if start <= x["tst"] <= end]
+    if not g:
+        mid = (start + end) / 2
+        g = [min(p, key=lambda x: abs(x["tst"] - mid))]
+    return {"lat": sum(x["lat"] for x in g) / len(g), "lon": sum(x["lon"] for x in g) / len(g)}
+
+
+def apply_stop_edits(stays, edits):
+    """Your stop corrections (my-stops.json): "remove" drops the stop(s) mostly inside start..end,
+    "add" makes start..end a stop at lat/lon and cuts the stops it overlaps."""
+    for e in sorted(edits, key=lambda e: e["start"]):
+        s0, e0 = e["start"], e["end"]
+        if e.get("action") == "remove":
+            stays = [s for s in stays if min(s["end"], e0) - max(s["start"], s0) < min(s["end"] - s["start"], e0 - s0) / 2]
+            continue
+        out = []
+        for s in stays:
+            if s["end"] <= s0 or s["start"] >= e0:
+                out.append(s)
+                continue
+            for a, b in ((s["start"], s0), (e0, s["end"])):  # the parts outside the new stop
+                if b - a >= STAY_MIN:
+                    out.append(dict(s, start=a, end=b))
+        out.append({"lat": e["lat"], "lon": e["lon"], "start": s0, "end": e0, "edited": True})
+        stays = sorted(out, key=lambda s: s["start"])
+    return stays
+
+
+def set_stop_edit(edits, start, end, action, p=None):
+    """The stop corrections after one more. "reset" forgets the corrections overlapping start..end."""
+    out = [e for e in edits if e["end"] <= start or e["start"] >= end]
+    if action == "add":
+        out.append({"action": "add", "start": start, "end": end, **{k: round(v, 6) for k, v in stop_at(p, start, end).items()}})
+    elif action == "remove":
+        out.append({"action": "remove", "start": start, "end": end})
+    return sorted(out, key=lambda e: e["start"])
 
 
 def hop_class(a, b, rw, ra):
@@ -592,7 +640,7 @@ def compute(lookup=False, now=None):
     pts, raw = load_points()
     if not pts:
         return None
-    stays = find_stays(pts)
+    stays = apply_stop_edits(find_stays(pts), load_json(STOPS, []))
     segs = timeline(pts, stays, now, raw, load_json(TRIPS, []))
     places, manual = build_places(stays, lookup)
     days = split_days(segs, pts)
@@ -626,6 +674,8 @@ def month_json(R, mk):
                 o.update(place=s["place"]["id"], lat=round(s["lat"], 6), lon=round(s["lon"], 6))
                 if g.get("ongoing"):
                     o["ongoing"] = True
+                if s.get("edited"):
+                    o["edited"] = True
                 used.add(s["place"]["id"])
             else:
                 o["dist"] = round(g["dist"])

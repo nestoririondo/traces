@@ -22,7 +22,7 @@ def overlap(x, y):
 
 def build(pts, raw, fixes, now):
     """One row per correction: what the algorithm says without it, and what the phone recorded."""
-    stays = b.find_stays(pts)
+    stays = b.apply_stop_edits(b.find_stays(pts), b.load_json(b.STOPS, []))
     segs = b.timeline(pts, stays, now, raw, [])
     legs = [L for g in segs if g["type"] == "move" for L in g["legs"]]
     rows, seen = [], []

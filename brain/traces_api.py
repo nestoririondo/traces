@@ -9,6 +9,8 @@ traces_api.py — small service that runs next to the Traces page.
                rewrites the notes and returns the new places.json
   GET  /names  → your own names (my-places.json)
   GET  /regions.otrw  → your named places as OwnTracks regions (open it on the phone)
+  POST /stops  {"start":…, "end":…, "action":"add"|"remove"|"reset"}  → makes start..end a stop,
+               removes the stop there, or forgets your corrections there (saved in my-stops.json)
   POST /trips  {"start":…, "end":…, "mode":"metro"}  → sets how you moved between start
                and end: a whole leg, or part of one, which cuts it there
                (saved in my-trips.json; empty mode = back to the automatic guess)
@@ -38,7 +40,7 @@ def hav(a, b):
 def signature():
     """Changes when new points arrive, a name changes, or a minute passes (ongoing stops)."""
     files = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(brain.store().glob("*.rec"))]
-    m = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in (MANUAL, brain.TRIPS))
+    m = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in (MANUAL, brain.TRIPS, brain.STOPS))
     s = brain.STATE.stat().st_mtime_ns if brain.STATE.exists() else 0
     return (tuple(files), m, s, int(time.time() // 60))
 
@@ -130,9 +132,32 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()  # notes, in the background
         return self.send(200, '{"ok":true}')
 
+    def post_stop(self):
+        try:
+            d = self.read_json()
+            start, end, action = int(d["start"]), int(d["end"]), str(d.get("action") or "")
+            if end <= start or action not in ("add", "remove", "reset"):
+                raise ValueError("need start < end and action add, remove or reset")
+            if action == "add" and end - start < 60:
+                raise ValueError("a stop needs at least a minute")
+        except Exception as e:
+            return self.send(400, json.dumps({"error": f"bad request: {e}"}))
+        with lock:
+            S = brain.STOPS
+            items = json.loads(S.read_text(encoding="utf-8")) if S.exists() else []
+            items = brain.set_stop_edit(items, start, end, action, brain.load_points()[0] if action == "add" else None)
+            tmp = S.with_suffix(".tmp")
+            tmp.write_text(json.dumps(items, indent=1), encoding="utf-8")
+            tmp.replace(S)
+        print(f"stop {start}-{end} → {action}", flush=True)
+        threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()
+        return self.send(200, '{"ok":true}')
+
     def do_POST(self):
         if self.path.rstrip("/") == "/trips":
             return self.post_trip()
+        if self.path.rstrip("/") == "/stops":
+            return self.post_stop()
         if self.path.rstrip("/") != "/names":
             return self.send(404, '{"error":"not found"}')
         try:
