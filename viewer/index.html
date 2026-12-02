@@ -177,6 +177,16 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .stays li:hover .rms,.stays .rms:focus-visible{opacity:1} .rms:hover{background:var(--chip);color:var(--ink)}
   .stays .ask{display:flex;gap:4px;align-items:center;font-size:12px} .stays .ask button{padding:3px 8px;border-radius:7px;background:var(--chip);color:var(--ink)} .stays .ask button.yes{background:#ef4444;color:#fff}
   .stays .edt{color:var(--b);font-size:11px;margin-left:4px}
+  .stays .add1{font-size:13px;color:var(--muted);opacity:0;padding:1px 6px;border-radius:6px;transition:.15s;margin-left:2px}
+  .stays li:hover .add1,.stays li.gap .add1,.stays .add1:focus-visible{opacity:1} .add1:hover{background:var(--chip);color:var(--ink)}
+  .stays li.gap .add1{cursor:pointer}
+  .editor .kind{display:flex;gap:6px;margin:8px 0} .editor .kind button{flex:1;height:32px;border-radius:9px;background:var(--card);border:1px solid var(--line);font-size:13px}
+  .editor .kind button.cur{border-color:var(--b);background:var(--b);color:#fff}
+  .editor .tt{display:flex;gap:10px;margin:8px 0} .editor .tt label{flex:1;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+  .editor .tt input{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+  .editor .ms{display:flex;gap:3px;margin:6px 0} .editor .ms button{flex:1;min-width:0;height:32px;padding:0;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:15px}
+  .editor .ms button.cur{border-color:var(--b);background:var(--b);color:#fff}
+  .pin{width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#f43f5e;box-shadow:0 0 0 3px var(--ring),0 4px 12px rgba(0,0,0,.35);cursor:grab}
   .stays li:hover .ren{opacity:1} .ren:hover{background:var(--chip);color:var(--ink)}
   .ren-in{font:inherit;font-size:14px;font-weight:560;width:100%;color:var(--ink);background:var(--solid);border:1px solid var(--b);border-radius:8px;padding:3px 7px;outline:none;box-shadow:0 0 0 3px rgba(99,102,241,.15)}
   .ren-in:disabled{opacity:.6}
@@ -334,6 +344,12 @@ function posAt(D,t){
   if(p.length&&t>=p[0].tst){ let a=0,b=p.length-1; while(a<b){ const m=(a+b+1)>>1; if(p[m].tst<=t) a=m; else b=m-1; } lo=a; }
   const g=segAt(D,t);
   if(g&&g.type==='stay') return {i:lo,lat:g.stay.lat,lon:g.stay.lon};   // at a stop you're at its centre
+  if(g){   // a trip or a gap: between the stop before it, its own points and the stop after it
+    const i=D.segs.indexOf(g), bs=D.segs[i-1], as=D.segs[i+1];
+    const a=lo>=0&&p[lo].tst>=g.start?p[lo]:bs&&bs.type==='stay'?{tst:g.start,lat:bs.stay.lat,lon:bs.stay.lon}:null;
+    const b=lo+1<p.length&&p[lo+1].tst<=g.end?p[lo+1]:as&&as.type==='stay'?{tst:g.end,lat:as.stay.lat,lon:as.stay.lon}:null;
+    if(a&&b){ const f=Math.max(0,Math.min(1,(t-a.tst)/((b.tst-a.tst)||1))); return {i:lo,lat:a.lat+(b.lat-a.lat)*f,lon:a.lon+(b.lon-a.lon)*f}; }
+  }
   const s0=D.stays[0];
   if(lo<0) return p.length?{i:-1,lat:p[0].lat,lon:p[0].lon}:{i:-1,lat:s0.lat,lon:s0.lon};
   const a=p[lo],b=p[lo+1]; if(!b) return {i:lo,lat:a.lat,lon:a.lon};
@@ -349,6 +365,9 @@ function legLine(D,L){
 const styleUrl = () => 'https://tiles.openfreemap.org/styles/'+mapName();
 const map=new maplibregl.Map({container:'map',style:styleUrl(),center:[10,30],zoom:1.5,attributionControl:{compact:true}});
 map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+// the map credits (ⓘ) start closed; they open when you tap the ⓘ
+const closeAttrib=()=>document.querySelectorAll('.maplibregl-ctrl-attrib.maplibregl-compact-show').forEach(e=>{ e.classList.remove('maplibregl-compact-show'); e.removeAttribute('open'); });
+map.once('load',()=>{ closeAttrib(); setTimeout(closeAttrib,0); });
 const empty={type:'FeatureCollection',features:[]};
 const line=c=>({type:'Feature',geometry:{type:'LineString',coordinates:c}});
 
@@ -408,7 +427,7 @@ function drawStays(D){
     const el=document.createElement('div'); el.className='stay-m'+((s.end-s.start)>=3*3600?' big':'');
     const size=14+Math.sqrt((s.end-s.start)/maxD)*34;
     el.innerHTML=`<div class="halo" style="width:${size}px;height:${size}px"></div><div class="lbl">${esc(s.name)} · ${dur(s.end-s.start)}</div>`;
-    el.onclick=e=>{ if(S.edit) return; e.stopPropagation(); focusStay(D,idx,true); };
+    el.onclick=e=>{ if(S.edit||S.add) return; e.stopPropagation(); focusStay(D,idx,true); };
     S.markers.push(new maplibregl.Marker({element:el}).setLngLat([s.lon,s.lat]).addTo(map));
   });
 }
@@ -576,11 +595,12 @@ function showDay(k,anim=true,keepView=false){
   $('#listLabel').textContent='The day'; $('#listAct').innerHTML=open?'<span class="hint" title="Refreshes every minute">● live</span>':'';
   let h='',n=0;
   D.segs.forEach(g=>{
+    const gi=D.segs.indexOf(g);
     if(g.type==='stay'){ const idx=D.stays.indexOf(g.stay);
       const until=g.stay.ongoing&&k===todayKey()?'now':endTime(D,g.end);
-      h+=`<li class="fade" data-i="${idx}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}${g.stay.edited?'<span class="edt" title="Stop set by you">✓</span>':''}<button class="ren" title="Rename this place everywhere">✎</button>${g.stay.ongoing?'':`<button class="rms" title="${g.stay.edited?'Undo: back to the automatic stops':'Not a stop: remove it'}">${g.stay.edited?'↺':'✕'}</button>`}</div><div class="tm">${hhmm(g.start)} – ${until}</div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
+      h+=`<li class="fade" data-i="${idx}" data-g="${gi}" style="animation-delay:${n++*35}ms"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span><span><div class="nm">${esc(g.stay.name)}${g.stay.edited?'<span class="edt" title="Stop set by you">✓</span>':''}<button class="ren" title="Rename this place everywhere">✎</button>${g.stay.ongoing?'':`<button class="rms" title="${g.stay.edited?'Undo: back to the automatic stops':'Not a stop: remove it'}">${g.stay.edited?'↺':'✕'}</button>`}<button class="add1" title="Add a stop or trip the phone missed">＋</button></div><div class="tm">${hhmm(g.start)} – ${until}</div></span><span class="du">${dur(g.end-g.start)}</span></li>`;
     } else if(g.type==='gap'){
-      h+=`<li class="move gap fade" style="animation-delay:${n++*35}ms"><span class="dot"></span><span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist)+' apart':''}</span><span></span></li>`;
+      h+=`<li class="move gap fade" data-g="${gi}" style="animation-delay:${n++*35}ms"><span class="dot"></span><span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist)+' apart':''}</span><span><button class="add1" title="Add a stop or trip the phone missed">＋ Add</button></span></li>`;
     } else if(g.dist>=150||g.legs.some(L=>L.fixed)){
       g.legs.filter(L=>L.dist>=100||L.fixed||g.legs.length===1).forEach(L=>{ h+=legRow(L,n++); });
     }
@@ -588,6 +608,7 @@ function showDay(k,anim=true,keepView=false){
   $('#stays').innerHTML=h||'<li class="hint">Not enough points to detect stops yet.</li>';
   $('#stays').querySelectorAll('li[data-i]').forEach(li=>li.onclick=()=>focusStay(D,+li.dataset.i,false));
   $('#stays').querySelectorAll('.ren').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startRename(D,+b.closest('li').dataset.i); });
+  $('#stays').querySelectorAll('.add1').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startAdd(D,D.segs[+b.closest('li').dataset.g],b.closest('li')); });
   $('#stays').querySelectorAll('.rms').forEach(b=>b.onclick=e=>{ e.stopPropagation(); askRemoveStay(D,+b.closest('li').dataset.i); });
   $('#stays').querySelectorAll('li.leg').forEach(li=>{
     const L=D.legs.find(x=>x.start===+li.dataset.s);
@@ -608,7 +629,7 @@ function showDay(k,anim=true,keepView=false){
 /* ---------- selecting a leg ---------- */
 const legLi = L => $(`#stays li.leg[data-s="${L.start}"]`);
 function clearLeg(){
-  stopEdit();
+  stopEdit(); stopAdd();
   if(!S.leg) return;
   const li=legLi(S.leg); if(li) li.classList.remove('sel');
   S.leg=null; map.getSource('sel').setData(empty);
@@ -838,6 +859,76 @@ function startRename(D,i){
     catch(err){ toast('Could not save: '+err.message); showDay(D.key,false,true); }
   };
 }
+/* ---------- adding what the phone missed: a stop, or a trip ---------- */
+function stopAdd(){
+  const A=S.add; if(!A) return; S.add=null;
+  if(A.mk) A.mk.remove(); map.off('click',A.click); A.li.remove();
+  map.getSource('sel').setData(empty);
+}
+function tAt(D,v){   // "HH:MM" on day D → timestamp (also right on the days the clocks change)
+  const [h,m]=v.split(':').map(Number); let t=D.ds+h*3600+m*60;
+  const [h2,m2]=hhmm(t).split(':').map(Number); return t+((h*60+m)-(h2*60+m2))*60;
+}
+function startAdd(D,g,row){
+  clearLeg(); closePopup(); pause();
+  const now=Math.floor(Date.now()/1000), e0=Math.min(g.end,now), r=t=>Math.round(t/60)*60;
+  const trip=g.type!=='stay';
+  const from=r(trip?Math.max(g.start,e0-1800):g.start+(e0-g.start)/3), to=r(trip?e0:Math.min(e0,from+1800));
+  const A=S.add={D,g,li:document.createElement('li'),kind:trip?'trip':'stop',mode:'walk',from,to,at:posAt(D,(from+to)/2)};
+  A.li.className='editor'; row.after(A.li); A.li.onclick=e=>e.stopPropagation();
+  A.click=e=>{ if(A.kind!=='stop') return; A.at={lat:e.lngLat.lat,lon:e.lngLat.lng}; A.mk.setLngLat(e.lngLat); };
+  map.on('click',A.click);
+  renderAdd();
+  A.li.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function renderAdd(){
+  const A=S.add, D=A.D, stop=A.kind==='stop';
+  let h='<div class="eh">Add what the phone missed</div>'+
+    `<div class="kind"><button data-k="stop" class="${stop?'cur':''}">🛑 A stop</button><button data-k="trip" class="${stop?'':'cur'}">➜ A trip</button></div>`+
+    `<div class="hint">${stop?'Tap the map where you were, or drag the pin.':'When you left and when you arrived. The stops around it are cut or stretched to fit.'}</div>`+
+    `<div class="tt"><label>${stop?'From':'Left at'}<input type="time" data-t="from" value="${hhmm(A.from)}"></label><label>${stop?'Until':'Arrived at'}<input type="time" data-t="to" value="${hhmm(A.to)}"></label></div>`;
+  if(!stop) h+='<div class="ms">'+Object.entries(MODES).map(([k,m])=>`<button data-m="${k}" class="${k===A.mode?'cur':''}" title="${m.l}" aria-label="${m.l}">${m.e}</button>`).join('')+'</div>';
+  h+='<div class="acts"><button data-cancel>Cancel</button><button class="save" data-save>Save</button></div>';
+  A.li.innerHTML=h;
+  const on=(q,f)=>A.li.querySelectorAll(q).forEach(b=>b.onclick=e=>{ e.stopPropagation(); f(b.dataset); });
+  on('[data-k]',d=>{ A.kind=d.k; renderAdd(); });
+  on('[data-m]',d=>{ A.mode=d.m; renderAdd(); });
+  on('[data-cancel]',()=>stopAdd());
+  on('[data-save]',saveAdd);
+  A.li.querySelectorAll('[data-t]').forEach(inp=>inp.onchange=()=>{ if(inp.value){ A[inp.dataset.t]=tAt(D,inp.value); drawAdd(); } });
+  if(A.mk){ A.mk.remove(); A.mk=null; }
+  if(stop){
+    const el=document.createElement('div'); el.className='pin'; el.onclick=e=>e.stopPropagation();
+    A.mk=new maplibregl.Marker({element:el,draggable:true,anchor:'bottom-left'}).setLngLat([A.at.lon,A.at.lat]).addTo(map);
+    A.mk.on('dragend',()=>{ const c=A.mk.getLngLat(); A.at={lat:c.lat,lon:c.lng}; });
+    map.easeTo({center:[A.at.lon,A.at.lat],zoom:Math.max(map.getZoom(),14)});
+  }
+  drawAdd();
+}
+function drawAdd(){   // a trip: straight line from where you were when you left to where you arrived
+  const A=S.add; if(!A) return;
+  if(A.kind!=='trip') return map.getSource('sel').setData(empty);
+  const a=posAt(A.D,A.from), b=posAt(A.D,A.to), f=line([[a.lon,a.lat],[b.lon,b.lat]]);
+  f.properties={c:MODES[A.mode].c}; map.getSource('sel').setData({type:'FeatureCollection',features:[f]});
+}
+async function saveAdd(){
+  const A=S.add, D=A.D, k=D.key, now=Math.floor(Date.now()/1000);
+  if(!(A.to>A.from)) return toast('“Until” must be after “From”');
+  if(A.to-A.from<60) return toast('At least a minute, please');
+  if(A.to>now+60) return toast('That is still in the future');
+  const calls=[];
+  if(A.kind==='stop') calls.push(['brain/stops',{action:'add',start:A.from,end:A.to,lat:A.at.lat,lon:A.at.lon}]);
+  else{
+    // the server stretches the stops around it over a time without data
+    calls.push(['brain/stops',{action:'move',start:A.from,end:A.to}],['brain/trips',{start:A.from,end:A.to,mode:A.mode}]);
+  }
+  A.li.querySelectorAll('button,input').forEach(b=>b.disabled=true); A.li.querySelector('[data-save]').textContent='Saving…';
+  try{ for(const [u,b] of calls) await post(u,b); }
+  catch(e){ A.li.querySelectorAll('button,input').forEach(b=>b.disabled=false); A.li.querySelector('[data-save]').textContent='Save'; return toast('Could not save: '+e.message); }
+  stopAdd(); toast(A.kind==='stop'?'Stop added':'Trip added');
+  try{ await loadMonth(S.month); renderCal(); showDay(k,false,true); }catch(e){ toast('Saved, but could not refresh. Reload the page.'); }
+}
+
 /* ---------- removing a stop / undoing your own ---------- */
 function askRemoveStay(D,i){
   const li=$(`#stays li[data-i="${i}"]`), s=D.stays[i], du=li.querySelector('.du');

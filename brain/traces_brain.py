@@ -223,7 +223,8 @@ def stop_at(p, start, end):
 
 def apply_stop_edits(stays, edits):
     """Your stop corrections (my-stops.json): "remove" drops the stop(s) mostly inside start..end,
-    "add" makes start..end a stop at lat/lon and cuts the stops it overlaps."""
+    "add" makes start..end a stop at lat/lon and cuts the stops it overlaps, "move" (a trip you
+    added) only cuts them."""
     for e in sorted(edits, key=lambda e: e["start"]):
         s0, e0 = e["start"], e["end"]
         if e.get("action") == "remove":
@@ -237,18 +238,49 @@ def apply_stop_edits(stays, edits):
             for a, b in ((s["start"], s0), (e0, s["end"])):  # the parts outside the new stop
                 if b - a >= STAY_MIN:
                     out.append(dict(s, start=a, end=b))
-        out.append({"lat": e["lat"], "lon": e["lon"], "start": s0, "end": e0, "edited": True})
+        if e.get("action") == "add":
+            out.append({"lat": e["lat"], "lon": e["lon"], "start": s0, "end": e0, "edited": True})
         stays = sorted(out, key=lambda s: s["start"])
-    return stays
+    merged = []  # a stop you stretched (e.g. up to a trip you added) is still one stop
+    for s in stays:
+        L = merged[-1] if merged else None
+        if L and s["start"] - L["end"] <= 60 and hav(L, s) < MERGE_RADIUS:
+            L["end"] = max(L["end"], s["end"])
+            L["edited"] = L.get("edited") or s.get("edited")
+        else:
+            merged.append(dict(s))
+    return merged
 
 
-def set_stop_edit(edits, start, end, action, p=None):
-    """The stop corrections after one more. "reset" forgets the corrections overlapping start..end."""
+def stretch_edits(edits, start, end, p):
+    """For a trip you added over a time without data: the stop before it lasts until you left and the
+    one after it starts when you arrived (as "add" corrections), if the phone recorded nothing between."""
+    stays = apply_stop_edits(find_stays(p), edits)
+    tst = [x["tst"] for x in p]
+
+    def quiet(a, b):
+        return bisect.bisect_right(tst, a) >= bisect.bisect_left(tst, b)
+
+    out = []
+    before = [s for s in stays if s["end"] <= start]
+    after = [s for s in stays if s["start"] >= end]
+    if before and start - before[-1]["end"] >= 60 and quiet(before[-1]["end"], start):
+        s = before[-1]
+        out.append({"action": "add", "start": s["end"], "end": start, "lat": round(s["lat"], 6), "lon": round(s["lon"], 6)})
+    if after and after[0]["start"] - end >= 60 and quiet(end, after[0]["start"]):
+        s = after[0]
+        out.append({"action": "add", "start": end, "end": s["start"], "lat": round(s["lat"], 6), "lon": round(s["lon"], 6)})
+    return out
+
+
+def set_stop_edit(edits, start, end, action, p=None, at=None):
+    """The stop corrections after one more. "reset" forgets the corrections overlapping start..end.
+    at = {"lat":…, "lon":…} where you were (a stop you placed on the map), else from the points."""
     out = [e for e in edits if e["end"] <= start or e["start"] >= end]
     if action == "add":
-        out.append({"action": "add", "start": start, "end": end, **{k: round(v, 6) for k, v in stop_at(p, start, end).items()}})
-    elif action == "remove":
-        out.append({"action": "remove", "start": start, "end": end})
+        out.append({"action": "add", "start": start, "end": end, **{k: round(v, 6) for k, v in (at or stop_at(p, start, end)).items()}})
+    elif action in ("remove", "move"):
+        out.append({"action": action, "start": start, "end": end})
     return sorted(out, key=lambda e: e["start"])
 
 
@@ -425,7 +457,9 @@ def timeline(p, stays, now, raw, fixes):
                              "dist": sum(g["dist"] for g in legs), "legs": legs, "mode": main_mode(legs)})
 
         for x, y in zip(chain, chain[1:]):
-            if y["tst"] - x["tst"] >= GAP_MIN:
+            # a silence is a gap, unless you said how you moved then (a trip you added)
+            if y["tst"] - x["tst"] >= GAP_MIN and not any(
+                    min(f["end"], y["tst"]) - max(f["start"], x["tst"]) >= (y["tst"] - x["tst"]) / 2 for f in fixes):
                 flush()
                 segs.append({"type": "gap", "start": x["tst"], "end": y["tst"], "dist": hav(x, y)})
                 run[:] = [y]
