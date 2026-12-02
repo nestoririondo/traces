@@ -104,6 +104,7 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .pt{display:flex;align-items:center;gap:6px;font-size:13px;font-variant-numeric:tabular-nums}
   .pt b{width:22px;height:22px;flex:none;border-radius:50%;background:var(--ink);color:var(--solid);display:grid;place-items:center;font-size:11px}
   .pt span{flex:1} .pt small{color:var(--muted);font-size:11.5px;margin-left:5px}
+  .pt .tin{font:inherit;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:2px 5px;font-variant-numeric:tabular-nums}
   .editor button{color:var(--ink)} .editor button:disabled{opacity:.35;cursor:default}
   .pt button{min-width:30px;height:28px;border-radius:7px;background:var(--chip);font-size:13px}
   .part{margin:3px 0 3px 10px;padding:5px 0 5px 14px;border-left:3px solid var(--stay)}
@@ -699,7 +700,7 @@ function renderEdit(){
   let h='<div class="eh">Edit this trip</div><div class="hint">Tap the route to add a point. Drag points to move them. 🛑 makes a part a stop.</div>';
   E.pts.forEach((t,i)=>{
     const inner=i>0&&i<last;
-    h+=`<div class="pt"><b>${name(i)}</b><span></span>`+(inner?`<button data-st="-1" data-i="${i}" title="30 s earlier">−</button><button data-st="1" data-i="${i}" title="30 s later">+</button><button data-rm="${i}" title="Remove this point">✕</button>`:'')+'</div>';
+    h+=`<div class="pt"><b>${name(i)}</b><span><input type="time" class="tin" data-ti="${i}" title="${i===0?'When you left':i===last?'When you arrived':'When you changed'}"><small></small></span>`+(inner?`<button data-st="-1" data-i="${i}" title="30 s earlier">−</button><button data-st="1" data-i="${i}" title="30 s later">+</button><button data-rm="${i}" title="Remove this point">✕</button>`:'')+'</div>';
     if(i<last) h+=`<div class="part" style="border-color:${partColor(E.modes[i])}"><div class="ms">`+
       Object.entries(MODES).map(([k,m])=>`<button data-p="${i}" data-v="${k}" class="${k===E.modes[i]?'cur':''}" title="${m.l}" aria-label="${m.l}">${m.e}</button>`).join('')+
       `<button data-p="${i}" data-v="stop" class="${E.modes[i]==='stop'?'cur':''}" title="This was a stop" aria-label="stop">${STOP.e}</button>`+
@@ -727,6 +728,25 @@ function renderEdit(){
   on('[data-rm]',d=>{ const i=+d.rm; E.pts.splice(i,1); E.modes.splice(i,1); E.cur=i-1; renderEdit(); });   // the part before it takes over
   on('[data-cancel]',cancelEdit);
   on('[data-save]',saveTrip);
+  E.li.querySelectorAll('.tin').forEach(inp=>{
+    inp.onclick=e=>e.stopPropagation();
+    inp.onchange=()=>{ if(inp.value) setPointTime(+inp.dataset.ti,tAt(E.D,inp.value)); };
+    inp.onblur=()=>updateEdit();
+  });
+  updateEdit();
+}
+function setPointTime(i,t){   // a time you typed. A and the last point may also leave the trip: that moves the stop next to it
+  const E=S.edit, last=E.pts.length-1;
+  if(i>0&&i<last) return movePoint(i,t);
+  const segs=E.D.segs, k=segs.indexOf(E.seg), near=segs[i===0?k-1:k+1];
+  if(i===0){
+    const lo=near&&near.type==='stay'?near.start+60:-Infinity;
+    E.pts[0]=Math.max(lo,Math.min(E.pts[1]-MIN_PART,t));
+  } else {
+    const hi=near&&near.type==='stay'?Math.min(near.end-60,Math.floor(Date.now()/1000)):Math.floor(Date.now()/1000);
+    E.pts[last]=Math.min(hi,Math.max(E.pts[last-1]+MIN_PART,t));
+  }
+  if(E.pts[i]!==t) toast(i===0?'Kept after the stop before started and before B':'Kept before the stop after ends and after the point before');
   updateEdit();
 }
 function movePoint(i,t){
@@ -737,7 +757,9 @@ function movePoint(i,t){
 function updateEdit(){   // times, markers, colours and which buttons work; no rebuild, so it's safe while dragging
   const E=S.edit, last=E.pts.length-1;
   E.pts.forEach((t,i)=>{ const p=posAt(E.D,t); E.mk[i].setLngLat([p.lon,p.lat]);
-    E.li.querySelectorAll('.pt')[i].querySelector('span').innerHTML=hhmm(t)+(i===0?'<small>start</small>':i===last?'<small>end</small>':''); });
+    const row=E.li.querySelectorAll('.pt')[i], inp=row.querySelector('.tin');
+    if(document.activeElement!==inp) inp.value=hhmm(t);
+    row.querySelector('small').textContent=i===0?(t!==E.seg.start?'left (changed)':'left'):i===last?(t!==E.seg.end?'arrived (changed)':'arrived'):''; });
   E.li.querySelectorAll('.pl span').forEach((el,i)=>{ el.textContent=(E.modes[i]==='stop'?'stop':E.modes[i]?MODES[E.modes[i]].l:'automatic')+' · '+dur(E.pts[i+1]-E.pts[i]); });
   E.li.querySelectorAll('[data-add]').forEach((b,i)=>b.disabled=E.pts[i+1]-E.pts[i]<2*MIN_PART);
   E.li.querySelectorAll('[data-st]').forEach(b=>{ const i=+b.dataset.i; b.disabled=+b.dataset.st<0?E.pts[i]<=E.pts[i-1]+MIN_PART:E.pts[i]>=E.pts[i+1]-MIN_PART; });
@@ -752,8 +774,15 @@ async function saveTrip(){
     .filter(p=>!E.seg.legs.some(L=>L.start===p.start&&L.end===p.end&&L.mode===p.mode&&!L.fixed));
   E.saving=true; E.li.querySelectorAll('button').forEach(b=>b.disabled=true); E.li.querySelector('[data-save]').textContent='Saving…';
   E.mk.forEach(m=>m.setDraggable(false)); map.off('click',E.click);
+  // when you left / arrived changed: the stop before / after gets shorter (room for the trip) or longer
+  const pre=[], o0=E.seg.start, n0=E.pts[0], o1=E.seg.end, n1=E.pts[E.pts.length-1];
+  if(n0<o0) pre.push({action:'move',start:n0,end:o0});
+  if(n0>o0&&n0-o0>=60){ const p=posAt(E.D,o0); pre.push({action:'add',start:o0,end:n0,lat:p.lat,lon:p.lon}); }
+  if(n1>o1) pre.push({action:'move',start:o1,end:n1});
+  if(n1<o1&&o1-n1>=60){ const p=posAt(E.D,o1); pre.push({action:'add',start:n1,end:o1,lat:p.lat,lon:p.lon}); }
   let err=null;
-  try{ for(const p of todo){
+  try{ for(const b of pre) await post('brain/stops',b);
+    for(const p of todo){
     if(p.mode==='stop'){ if(p.end-p.start<60) throw new Error('a stop needs at least a minute'); await post('brain/stops',{start:p.start,end:p.end,action:'add'}); }
     else await post('brain/trips',p);
   } }catch(e){ err=e; }
@@ -920,7 +949,7 @@ async function saveAdd(){
   if(A.kind==='stop') calls.push(['brain/stops',{action:'add',start:A.from,end:A.to,lat:A.at.lat,lon:A.at.lon}]);
   else{
     // the server stretches the stops around it over a time without data
-    calls.push(['brain/stops',{action:'move',start:A.from,end:A.to}],['brain/trips',{start:A.from,end:A.to,mode:A.mode}]);
+    calls.push(['brain/stops',{action:'move',start:A.from,end:A.to,stretch:true}],['brain/trips',{start:A.from,end:A.to,mode:A.mode}]);
   }
   A.li.querySelectorAll('button,input').forEach(b=>b.disabled=true); A.li.querySelector('[data-save]').textContent='Saving…';
   try{ for(const [u,b] of calls) await post(u,b); }

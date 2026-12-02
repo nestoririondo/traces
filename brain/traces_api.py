@@ -11,7 +11,8 @@ traces_api.py — small service that runs next to the Traces page.
   GET  /regions.otrw  → your named places as OwnTracks regions (open it on the phone)
   POST /stops  {"start":…, "end":…, "action":"add"|"remove"|"move"|"reset", "lat":…, "lon":…}
                → makes start..end a stop (at lat/lon, or where the points are), removes the stop
-               there, makes room for a trip, or forgets your corrections there (my-stops.json)
+               there, makes room for a trip ("stretch":true also stretches the stops around it
+               over a time without data), or forgets your corrections there (my-stops.json)
   POST /trips  {"start":…, "end":…, "mode":"metro"}  → sets how you moved between start
                and end: a whole leg, or part of one, which cuts it there
                (saved in my-trips.json; empty mode = back to the automatic guess)
@@ -149,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self.send(400, json.dumps({"error": f"bad request: {e}"}))
         try:
-            self.save_stop(start, end, action, at)
+            self.save_stop(start, end, action, at, bool(d.get("stretch")))
         except Exception as e:
             print("stop failed:", repr(e), flush=True)
             return self.send(500, json.dumps({"error": str(e)}))
@@ -157,13 +158,13 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()
         return self.send(200, '{"ok":true}')
 
-    def save_stop(self, start, end, action, at):
+    def save_stop(self, start, end, action, at, stretch=False):
         with lock:
             S = brain.STOPS
             items = json.loads(S.read_text(encoding="utf-8")) if S.exists() else []
             p = brain.load_points()[0] if action == "move" or (action == "add" and not at) else None
             items = brain.set_stop_edit(items, start, end, action, p, at)
-            if action == "move":  # a trip over a time without data: stretch the stops around it
+            if action == "move" and stretch:  # a trip you added over a time without data: stretch the stops around it
                 for e in brain.stretch_edits(items, start, end, p):
                     items = brain.set_stop_edit(items, e["start"], e["end"], "add", at={"lat": e["lat"], "lon": e["lon"]})
             tmp = S.with_suffix(".tmp")
