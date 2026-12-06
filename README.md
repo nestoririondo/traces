@@ -12,8 +12,8 @@ there, and the places that matter to you.
   Home and Work from your habits, everything else from OpenStreetMap. Rename anything with a click.
 - 🚲 **How you moved.** Splits every trip into legs: walk, bike, bus/tram, metro, train, car. Got one
   wrong? Correct it on the map and Traces remembers.
-- 🗓️ **Day, week and month views** with a calendar, stats, a heatmap of where you spent the month, and a
-  timeline you can play back.
+- 🗓️ **Day, week, month and places views** with a popover calendar, daily distance & 24h activity strips, a
+  month heatmap, a searchable all-time places directory, and a draggable playback timeline.
 - 🌗 **Light and dark**, five map styles, and a phone layout you can install as an app.
 - 📝 **Markdown notes**: one per day, week and place, with `[[links]]`, ready for Obsidian.
 - 🔒 **Private.** Runs in Docker on your own machine (a Raspberry Pi is enough). Nothing leaves it, except
@@ -21,15 +21,15 @@ there, and the places that matter to you.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/day-light.jpg" alt="A Saturday by bike, light theme"><br><sub><b>Day</b>: a Saturday by bike, every stop and leg</sub></td>
-<td width="50%"><img src="docs/screenshots/playback-dark.jpg" alt="Playing back a day"><br><sub><b>Playback</b>: replay the day; the taxi was corrected to 🚗 car (✓)</sub></td>
+<td width="50%"><img src="docs/screenshots/day-light.jpg" alt="A Saturday by bike, light theme"><br><sub><b>Day</b>: a Saturday by bike, connected stops and legs</sub></td>
+<td width="50%"><img src="docs/screenshots/playback-dark.jpg" alt="Playing back a day"><br><sub><b>Playback</b>: replay the day with the draggable timeline scrubber</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/week-dark.jpg" alt="Week view"><br><sub><b>Week</b>: all trips by transport mode, darkest map</sub></td>
-<td><img src="docs/screenshots/month-light.jpg" alt="Month heatmap"><br><sub><b>Month</b>: where you spent your time, Liberty map</sub></td>
+<td><img src="docs/screenshots/week-dark.jpg" alt="Week view"><br><sub><b>Week</b>: daily distance chart, 24h strips, and trips by mode</sub></td>
+<td><img src="docs/screenshots/month-light.jpg" alt="Month heatmap"><br><sub><b>Month</b>: mode share, activity calendar, and heatmap</sub></td>
 </tr>
 <tr>
-<td><img src="docs/screenshots/places-light.jpg" alt="Places list"><br><sub><b>Places</b>: found automatically, named by you or OpenStreetMap</sub></td>
+<td><img src="docs/screenshots/places-light.jpg" alt="Places directory"><br><sub><b>Places</b>: searchable all-time directory with visit counts and time spent</sub></td>
 <td><img src="docs/screenshots/themes-menu.jpg" alt="Theme and map style menu"><br><sub><b>Themes</b>: auto, light or dark, and five map styles</sub></td>
 </tr>
 </table>
@@ -175,6 +175,7 @@ everything else from this repo.
 |---|---|
 | `data/store/` | Every point, as stored by the OwnTracks Recorder |
 | `data/my-places.json` | Names you gave places |
+| `data/my-stops.json` | Your manual stop additions, removals, and time edits |
 | `data/my-trips.json` | Your corrections of how you moved |
 | `data/places-state.json` | Names found on OpenStreetMap (each place is looked up only once) |
 | `data/summaries/` | The Markdown notes: `daily/`, `weekly/`, `places/` |
