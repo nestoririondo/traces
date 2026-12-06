@@ -137,34 +137,51 @@ def load_json(path, default):
 
 
 # ---------- 1. read points ----------
+_REC_CACHE = {}  # path -> ((mtime_ns, size), [parsed dicts])
+
+
+def _parse_rec(f):
+    st = f.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _REC_CACHE.get(str(f))
+    if hit and hit[0] == key:
+        return hit[1]
+    out = []
+    with f.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t", 2)
+            if len(parts) < 3:
+                continue
+            try:
+                j = json.loads(parts[2])
+            except ValueError:
+                continue
+            if j.get("_type") not in ("location", "transition") or "lat" not in j or "tst" not in j:
+                continue
+            out.append((int(j["tst"]), float(j["lat"]), float(j["lon"]), j.get("acc") or 0, j.get("p"),
+                        frozenset(j.get("motionactivities") or ()) - {"stationary", "unknown"}))
+    _REC_CACHE[str(f)] = (key, out)
+    return out
+
+
 def load_points():
-    pts = []
-    for f in sorted(store().glob("*.rec")):
-        with f.open(encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                parts = line.rstrip("\n").split("\t", 2)
-                if len(parts) < 3:
-                    continue
-                try:
-                    j = json.loads(parts[2])
-                except ValueError:
-                    continue
-                # transition = OwnTracks region enter/leave: exact arrival/departure times
-                if j.get("_type") not in ("location", "transition") or "lat" not in j or "tst" not in j:
-                    continue
-                pts.append({"tst": int(j["tst"]), "lat": float(j["lat"]), "lon": float(j["lon"]),
-                            "acc": j.get("acc") or 0, "p": j.get("p"),
-                            "ma": set(j.get("motionactivities") or []) - {"stationary", "unknown"}})
+    files = sorted(store().glob("*.rec"))
+    live = {str(f) for f in files}
+    for k in list(_REC_CACHE):
+        if k not in live:
+            del _REC_CACHE[k]
     raw = {}
-    for r in pts:  # the phone often sends 2-3 messages per second: merge them
-        x = raw.get(r["tst"])
-        if x is None:
-            raw[r["tst"]] = r
-            continue
-        if r["acc"] < x["acc"]:
-            x.update(lat=r["lat"], lon=r["lon"], acc=r["acc"])
-        x["p"] = x["p"] if x["p"] is not None else r["p"]
-        x["ma"] |= r["ma"]
+    for f in files:
+        for tst, lat, lon, acc, p_val, ma in _parse_rec(f):
+            x = raw.get(tst)
+            if x is None:
+                raw[tst] = {"tst": tst, "lat": lat, "lon": lon, "acc": acc, "p": p_val, "ma": set(ma)}
+                continue
+            if acc < x["acc"]:
+                x.update(lat=lat, lon=lon, acc=acc)
+            x["p"] = x["p"] if x["p"] is not None else p_val
+            if ma:
+                x["ma"] |= ma
     raw = sorted(raw.values(), key=lambda r: r["tst"])
     good = [{"tst": r["tst"], "lat": r["lat"], "lon": r["lon"]} for r in raw if r["acc"] <= MAX_ACC]
     return good, raw  # good points for the map; raw (incl. rough fixes) for how you moved
@@ -832,6 +849,31 @@ def place_note(pl):
     lines += ["---", "", f"# {pl['name']}", "",
               "Days you were here show up under **Backlinks**.", "", "## Notes", ""]
     return "\n".join(lines)
+
+
+def places_json(R):
+    """All-time places summary for the Places view: visit counts, total time, last visit day."""
+    by = {}
+    for k, D in sorted(R["days"].items()):
+        for g in D["segs"]:
+            if g["type"] != "stay":
+                continue
+            pl = g["stay"]["place"]
+            pid = pl["id"]
+            e = by.setdefault(pid, {"id": pid, "name": pl["name"], "kind": pl["source"],
+                                    "lat": round(pl["lat"], 6), "lon": round(pl["lon"], 6),
+                                    "visits": pl.get("visits", 0), "sec": 0, "days": 0,
+                                    "first": pl.get("first") or k, "last": k, "_d": set()})
+            e["sec"] += max(0, g["end"] - g["start"])
+            e["_d"].add(k)
+            if k > e["last"]:
+                e["last"] = k
+    out = []
+    for e in by.values():
+        e["days"] = len(e.pop("_d"))
+        out.append(e)
+    out.sort(key=lambda x: (-x["sec"], -x["visits"]))
+    return {"places": out}
 
 
 def write_outputs(R):

@@ -96,6 +96,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             return self.wfile.write(b)
+        if path == "/places":
+            try:
+                R = analysis()
+                return self.send(200, json.dumps(brain.places_json(R) if R else {"places": []}, ensure_ascii=False, separators=(",", ":")))
+            except Exception as e:
+                print("places failed:", repr(e), flush=True)
+                return self.send(500, json.dumps({"error": str(e)}))
         if path == "/month":
             mk = (parse_qs(u.query).get("m") or [""])[0]
             if not re.fullmatch(r"\d{4}-\d{2}", mk):
@@ -112,9 +119,81 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_json(self):
         n = int(self.headers.get("Content-Length", 0))
-        if n > 4096:
+        if n > 32768:
             raise ValueError("request too big")
         return json.loads(self.rfile.read(n))
+
+    def post_batch(self):
+        try:
+            ops = self.read_json().get("ops")
+            if not isinstance(ops, list) or not ops:
+                raise ValueError("expected non-empty ops list")
+            parsed = []
+            for op in ops:
+                kind = op.get("kind")
+                start, end = int(op["start"]), int(op["end"])
+                if end <= start:
+                    raise ValueError("need start < end")
+                if kind == "trip":
+                    mode = str(op.get("mode") or "")
+                    if mode and mode not in brain.MODES:
+                        raise ValueError("invalid mode")
+                    parsed.append(("trip", start, end, mode))
+                elif kind == "stop":
+                    action = str(op.get("action") or "")
+                    if action not in ("add", "remove", "move", "reset", "delete-trip"):
+                        raise ValueError("invalid stop action")
+                    if action == "add" and end - start < 60:
+                        raise ValueError("a stop needs at least a minute")
+                    at = None
+                    if op.get("lat") is not None:
+                        at = {"lat": float(op["lat"]), "lon": float(op["lon"])}
+                        if not (-90 <= at["lat"] <= 90 and -180 <= at["lon"] <= 180):
+                            raise ValueError("coordinates out of range")
+                    ends = [{"lat": float(op[k]["lat"]), "lon": float(op[k]["lon"])} if op.get(k) else None for k in ("a", "b")]
+                    parsed.append(("stop", start, end, action, at, bool(op.get("stretch")), ends[0], ends[1]))
+                else:
+                    raise ValueError("unknown op kind")
+        except Exception as e:
+            return self.send(400, json.dumps({"error": f"bad request: {e}"}))
+        try:
+            with lock:
+                S, T = brain.STOPS, brain.TRIPS
+                stops = json.loads(S.read_text(encoding="utf-8")) if S.exists() else []
+                trips = json.loads(T.read_text(encoding="utf-8")) if T.exists() else []
+                need_pts = any(o[0] == "stop" and (o[3] in ("move", "delete-trip") or (o[3] == "add" and not o[4])) for o in parsed)
+                p = brain.load_points()[0] if need_pts else None
+                touched_s = touched_t = False
+                for o in parsed:
+                    if o[0] == "trip":
+                        trips = brain.set_fix(trips, o[1], o[2], o[3])
+                        touched_t = True
+                    else:
+                        _, start, end, action, at, stretch, a, b = o
+                        if action == "delete-trip":
+                            stops, trips = brain.delete_trip(stops, trips, start, end, p)
+                            touched_s = touched_t = True
+                        else:
+                            stops = brain.set_stop_edit(stops, start, end, action, p, at)
+                            touched_s = True
+                        if action == "move" and stretch:
+                            for e in brain.stretch_edits(stops, start, end, p, a, b):
+                                stops = brain.set_stop_edit(stops, e["start"], e["end"], "add", at={"lat": e["lat"], "lon": e["lon"]})
+                                stops = [dict(x, trip=[start, end]) if (x["start"], x["end"]) == (e["start"], e["end"]) else x for x in stops]
+                if touched_t:
+                    tmp = T.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(trips, indent=1), encoding="utf-8")
+                    tmp.replace(T)
+                if touched_s:
+                    tmp = S.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(stops, indent=1), encoding="utf-8")
+                    tmp.replace(S)
+        except Exception as e:
+            print("batch failed:", repr(e), flush=True)
+            return self.send(500, json.dumps({"error": str(e)}))
+        print(f"batch {len(parsed)} ops saved", flush=True)
+        threading.Thread(target=lambda: run_brain(lookup=False), daemon=True).start()
+        return self.send(200, '{"ok":true}')
 
     def post_trip(self):
         try:
@@ -183,6 +262,8 @@ class Handler(BaseHTTPRequestHandler):
             tmp.replace(S)
 
     def do_POST(self):
+        if self.path.rstrip("/") == "/batch":
+            return self.post_batch()
         if self.path.rstrip("/") == "/trips":
             return self.post_trip()
         if self.path.rstrip("/") == "/stops":
