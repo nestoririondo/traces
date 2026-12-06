@@ -137,7 +137,8 @@ def load_json(path, default):
 
 
 # ---------- 1. read points ----------
-_REC_CACHE = {}  # path -> ((mtime_ns, size), [parsed dicts])
+_REC_CACHE = {}   # path -> ((mtime_ns, size), [parsed tuples])
+_PTS_CACHE = {"sig": None, "val": None}
 
 
 def _parse_rec(f):
@@ -166,7 +167,10 @@ def _parse_rec(f):
 
 def load_points():
     files = sorted(store().glob("*.rec"))
-    live = {str(f) for f in files}
+    sig = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    if _PTS_CACHE["sig"] == sig and _PTS_CACHE["val"] is not None:
+        return _PTS_CACHE["val"]
+    live = {s[0] for s in sig}
     for k in list(_REC_CACHE):
         if k not in live:
             del _REC_CACHE[k]
@@ -184,6 +188,7 @@ def load_points():
                 x["ma"] |= ma
     raw = sorted(raw.values(), key=lambda r: r["tst"])
     good = [{"tst": r["tst"], "lat": r["lat"], "lon": r["lon"]} for r in raw if r["acc"] <= MAX_ACC]
+    _PTS_CACHE["sig"], _PTS_CACHE["val"] = sig, (good, raw)
     return good, raw  # good points for the map; raw (incl. rough fixes) for how you moved
 
 

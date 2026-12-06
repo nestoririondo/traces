@@ -5,6 +5,7 @@
 #   /config.js  → settings for the page, from .env
 #   everything else → the map page
 :80 {
+	encode zstd gzip
 	# Before you open this to the internet, turn on a password: set TRACES_AUTH_USER and
 	# TRACES_AUTH_HASH in .env (see README), then remove the # in front of the 3 lines below.
 	# basic_auth {

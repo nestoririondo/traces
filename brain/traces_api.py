@@ -33,33 +33,37 @@ MANUAL = brain.MANUAL
 PLACES = brain.OUT_PLACES
 EVERY = int(os.environ.get("TRACES_EVERY", 1800))
 lock = threading.Lock()
-cache = {"sig": None, "R": None}
+cache = {"sig": None, "R": None, "json": {}}
 
 
 def hav(a, b):
     return brain.hav(a, b)
 
 
-def signature():
-    """Changes when new points arrive, a name changes, or a minute passes (ongoing stops)."""
+def signature(include_minute=True):
+    """Changes when new points arrive, edits change, or (for live views) a minute passes."""
     files = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(brain.store().glob("*.rec"))]
     m = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in (MANUAL, brain.TRIPS, brain.STOPS))
     s = brain.STATE.stat().st_mtime_ns if brain.STATE.exists() else 0
-    return (tuple(files), m, s, int(time.time() // 60))
+    return (tuple(files), m, s, int(time.time() // 60) if include_minute else 0)
 
 
-def analysis():
+def analysis(live=True):
     with lock:
-        sig = signature()
+        sig = signature(include_minute=live)
+        if cache["R"] is not None and not live and cache["sig"] is not None and cache["sig"][:3] == sig[:3]:
+            return cache["R"], cache["sig"]
         if cache["sig"] != sig:
-            cache["R"], cache["sig"] = brain.compute(lookup=False), signature()
-        return cache["R"]
+            cache["R"], cache["sig"] = brain.compute(lookup=False), signature(include_minute=True)
+            cache["json"].clear()
+        return cache["R"], cache["sig"]
 
 
 def run_brain(lookup=True):
     with lock:
         R = brain.run(lookup=lookup)
-        cache["R"], cache["sig"] = R, signature()
+        cache["R"], cache["sig"] = R, signature(include_minute=True)
+        cache["json"].clear()
 
 
 def every_30_min():
@@ -87,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/names":
             return self.send(200, MANUAL.read_text(encoding="utf-8") if MANUAL.exists() else "[]")
         if path == "/regions.otrw":
-            R = analysis()
+            R, _ = analysis(live=False)
             b = json.dumps(brain.regions_json(R) if R else {"_type": "waypoints", "waypoints": []},
                            ensure_ascii=False, indent=1).encode("utf-8")
             self.send_response(200)
@@ -98,8 +102,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(b)
         if path == "/places":
             try:
-                R = analysis()
-                return self.send(200, json.dumps(brain.places_json(R) if R else {"places": []}, ensure_ascii=False, separators=(",", ":")))
+                R, sig = analysis(live=False)
+                ck = ("places", sig)
+                body = cache["json"].get(ck)
+                if body is None:
+                    body = json.dumps(brain.places_json(R) if R else {"places": []}, ensure_ascii=False, separators=(",", ":"))
+                    cache["json"][ck] = body
+                return self.send(200, body)
             except Exception as e:
                 print("places failed:", repr(e), flush=True)
                 return self.send(500, json.dumps({"error": str(e)}))
@@ -108,10 +117,16 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"\d{4}-\d{2}", mk):
                 return self.send(400, '{"error":"use ?m=YYYY-MM"}')
             try:
-                R = analysis()
+                is_cur = mk >= brain.local(time.time()).strftime("%Y-%m")
+                R, sig = analysis(live=is_cur)
                 if R is None:
                     return self.send(200, json.dumps({"month": mk, "months": [], "days": {}, "places": {}}))
-                return self.send(200, json.dumps(brain.month_json(R, mk), ensure_ascii=False, separators=(",", ":")))
+                ck = ("month", mk, sig)
+                body = cache["json"].get(ck)
+                if body is None:
+                    body = json.dumps(brain.month_json(R, mk), ensure_ascii=False, separators=(",", ":"))
+                    cache["json"][ck] = body
+                return self.send(200, body)
             except Exception as e:
                 print("month failed:", repr(e), flush=True)
                 return self.send(500, json.dumps({"error": str(e)}))
