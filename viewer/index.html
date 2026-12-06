@@ -104,20 +104,21 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .menu .mi:hover{background:var(--chip)}
   .menu .mi.on{background:var(--hover);color:var(--b)}
 
-  /* ===== ZONE 3: FOCUSED LEFT STORY PANEL ===== */
-  #panel{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);width:326px;z-index:20;display:flex;flex-direction:column;overflow:hidden}
+  /* ===== ZONE 3: FOCUSED LEFT STORY PANEL (adapts height to content!) ===== */
+  #panel{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:14px;width:330px;max-height:calc(100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 28px);z-index:20;display:flex;flex-direction:column;overflow:hidden}
   .grab{display:none}
-  .p-head{padding:14px 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;flex:none}
-  .p-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-  .kicker{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
-  .p-top h2{margin:2px 0 0;font-size:18px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
-  .p-top small{display:block;font-size:11.5px;color:var(--muted);font-weight:500;margin-top:2px;font-family:var(--mono)}
-  #addBtn{padding:5px 10px;border-radius:9px;font-size:12px;font-weight:600;background:var(--inset);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
+  .p-head{padding:18px 18px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:12px;flex:none}
+  .p-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .kicker{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--a);margin-bottom:2px}
+  .kicker:empty{display:none}
+  .p-top h2{margin:0;font-size:19px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+  .p-top small{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:4px;font-family:var(--mono)}
+  #addBtn{padding:6px 11px;border-radius:10px;font-size:12px;font-weight:600;background:var(--inset);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
   #addBtn:hover{border-color:var(--b);color:var(--b)}
-  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .stat{background:var(--inset);border:1px solid var(--line);border-radius:11px;padding:7px 8px;text-align:center}
-  .stat b{display:block;font-size:15px;font-weight:700;font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-  .stat span{display:block;font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-top:1px}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:2px}
+  .stat{background:transparent;border:0;border-radius:0;padding:2px 0;text-align:left}
+  .stat b{display:block;font-size:16px;font-weight:700;font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .stat span{display:block;font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
   .modes{display:flex;flex-wrap:wrap;gap:6px}
   .mchip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:10px;font-size:11.5px;font-weight:600;font-family:var(--mono);border:1px solid var(--line);background:var(--inset)}
   .mchip .ico{width:16px;height:16px}
@@ -127,31 +128,38 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .back{font-size:12px;font-weight:600;color:var(--b);padding:3px 7px;border-radius:7px;text-decoration:none}
   .back:hover{background:var(--chip)}
   select{font:inherit;font-size:12px;color:var(--ink);border:1px solid var(--line-hi);border-radius:8px;padding:5px 8px;background:var(--solid);max-width:100%}
-  .p-body{flex:1;overflow-y:auto;padding:10px 12px 14px;scrollbar-width:thin}
+  .p-body{flex:1;min-height:0;overflow-y:auto;padding:14px 16px 16px;scrollbar-width:thin}
 
-  /* Day timeline items */
-  .stays{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
-  .stays li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:9px;align-items:center;padding:7px 8px;border-radius:11px;cursor:pointer;transition:background .15s}
-  .stays li:hover,.stays li.on{background:var(--hover)}
-  .stays .dot-wrap{display:grid;place-items:center}
-  .stays .dot{width:11px;height:11px;border-radius:50%;box-shadow:0 0 0 3px var(--ring),0 0 0 4px var(--line)}
+  /* Day connected journey timeline: Stop cards linked by vertical colored route connectors */
+  .stays{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+  .stays li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;cursor:pointer;transition:background .15s,border-color .15s}
+  .stays li.stay-item{background:var(--inset);border:1px solid var(--line);border-radius:13px;padding:10px 11px;margin:0;z-index:1}
+  .stays li.stay-item:hover,.stays li.stay-item.on{border-color:var(--b);background:var(--hover)}
+  .stays li.stay-item + li.stay-item{margin-top:8px}
+  .stays .dot-wrap{display:grid;place-items:center;position:relative;z-index:2}
+  .stays .dot{width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 3px var(--solid),0 0 0 4.5px var(--line-hi)}
   .stays .nm{font-size:13.5px;font-weight:600;line-height:1.25;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-  .stays .tm{font-size:11.5px;color:var(--muted);font-family:var(--mono);margin-top:1px}
+  .stays .tm{font-size:11.5px;color:var(--muted);font-family:var(--mono);margin-top:2px}
   .stays .du{font-size:11.5px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
-  .stays li.move{padding:5px 8px}
-  .stays li.move .nm{font-size:12.5px;font-weight:500;color:var(--muted)}
+  /* Transport leg: visual connector line between stops */
+  .stays li.move{padding:8px 11px;margin:0;border-radius:10px}
+  .stays li.move::before{content:"";position:absolute;left:24px;top:-4px;bottom:-4px;width:2.5px;background:var(--leg-c,var(--line-hi));opacity:.55;border-radius:2px;pointer-events:none}
+  .stays li.move:hover,.stays li.move.on{background:var(--hover)}
+  .stays li.move .nm{font-size:12px;font-weight:500;color:var(--muted)}
   .stays li.move .nm b{color:var(--ink);font-weight:600}
-  .leg-badge{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;border:1px solid transparent}
-  .leg-badge .ico{width:16px;height:16px}
-  .stays li.gap{cursor:default;background:var(--inset);border:1px dashed var(--line-hi)}
-  .stays li.gap:hover{background:var(--inset)}
-  .stays li.gap .nm{font-style:italic;color:var(--muted);font-size:12px}
+  .leg-badge{position:relative;z-index:2;width:26px;height:26px;border-radius:999px;display:grid;place-items:center;background:var(--solid);border:2px solid var(--leg-c,var(--line-hi));box-shadow:0 2px 6px rgba(0,0,0,.18)}
+  .leg-badge .ico{width:14px;height:14px}
+  .stays li.gap{cursor:default;padding:8px 11px;margin:2px 0}
+  .stays li.gap::before{background:repeating-linear-gradient(to bottom,var(--faint) 0 4px,transparent 4px 8px);opacity:.6}
+  .stays li.gap:hover{background:transparent}
+  .stays li.gap .nm{font-style:italic;color:var(--faint);font-size:12px}
   .stays li.leg.sel{background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--b)}
   .stays li.hide{display:none}
   .fx,.edt{color:var(--b);font-size:11px}
   .row-acts{display:inline-flex;align-items:center;gap:2px;margin-left:2px}
-  .row-btn{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--muted);opacity:.65;transition:opacity .15s,background .15s,color .15s;font-size:12px}
-  .stays li:hover .row-btn,.row-btn:focus-visible{opacity:1}
+  .row-btn{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:var(--muted);opacity:0;transition:opacity .15s,background .15s,color .15s;font-size:12px}
+  .stays li:hover .row-btn,.stays li.sel .row-btn,.row-btn:focus-visible{opacity:1}
+  @media (hover:none){ .row-btn{opacity:.65} }
   .row-btn:hover{background:var(--chip);color:var(--ink)}
   .stays .add-gap{padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:600;background:var(--solid);border:1px solid var(--line);color:var(--b)}
   .stays .add-gap:hover{border-color:var(--b)}
@@ -235,15 +243,18 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .pfilters{display:flex;gap:6px;margin-bottom:8px}
   .pfilters button{padding:4px 10px;border-radius:99px;font-size:11.5px;font-weight:600;background:var(--inset);border:1px solid var(--line);color:var(--muted)}
   .pfilters button.on{background:var(--b);border-color:var(--b);color:#fff}
-  .pcard{background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:9px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .pcard{background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;cursor:pointer;transition:border-color .15s,background .15s}
+  .pcard:hover{border-color:var(--b);background:var(--hover)}
   .pcard-info{min-width:0;flex:1}
-  .pcard-nm{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .pcard-sub{font-size:11px;font-family:var(--mono);color:var(--faint);margin-top:2px}
+  .pcard-nm{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pcard-sub{font-size:11.5px;font-family:var(--mono);color:var(--faint);margin-top:2px}
   .badge-un{font-size:10px;font-weight:600;padding:1px 6px;border-radius:99px;background:rgba(245,166,35,.16);color:var(--warn)}
   .pcard-acts{display:flex;align-items:center;gap:4px;flex:none}
-  .pcard-acts button{padding:4px 8px;border-radius:8px;font-size:11.5px;font-weight:600;background:var(--solid);border:1px solid var(--line);color:var(--ink)}
-  .pcard-acts button.go{color:var(--b)}
-  .pcard-acts button:hover{border-color:var(--b)}
+  .pcard-acts .pren{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--muted);opacity:0;transition:opacity .15s,background .15s,color .15s}
+  .pcard:hover .pren,.pcard-acts .pren:focus-visible{opacity:1}
+  @media (hover:none){ .pcard-acts .pren{opacity:.7} }
+  .pcard-acts .pren:hover{background:var(--solid);color:var(--ink)}
+  .pcard-chev{color:var(--faint);font-size:15px;padding:0 2px}
 
   /* ===== ZONE 4: BOTTOM DRAGGABLE PLAYBACK BAR ===== */
   #timeline{position:fixed;left:354px;right:14px;bottom:calc(env(safe-area-inset-bottom) + 14px);padding:10px 14px;z-index:20;display:grid;grid-template-columns:38px 34px 1fr 116px;gap:10px;align-items:center}
@@ -615,7 +626,7 @@ function modeChips(legs){
 
 /* ---------- PLACES VIEW (all-time, cross-month) ---------- */
 async function showPlaces(){
-  $('#kicker').textContent='TRACES · ALL PLACES';
+  $('#kicker').textContent='';
   $('#title').innerHTML='Places<small>All tracked history</small>';
   stats([]); $('#modes').innerHTML=''; $('#modes').hidden=true;
   $('#toolsBar').innerHTML='<a class="back" href="brain/regions.otrw" download>⤓ OwnTracks regions</a>';
@@ -656,8 +667,8 @@ function renderPlacesList(){
       <div class="pcard-sub">${p.visits} visits · ${dur(p.sec)} · last ${fShort.format(keyDate(p.last))}</div>
     </div>
     <div class="pcard-acts">
-      <button class="pren" title="Rename">Rename</button>
-      <button class="go" title="Jump to last visit">Visit →</button>
+      <button class="pren" title="Rename place">✎</button>
+      <span class="pcard-chev" aria-hidden="true">›</span>
     </div>
   </div>`).join('') || '<p class="hint" style="padding:12px">No matching places.</p>';
   $('#stays').innerHTML=h;
@@ -666,14 +677,17 @@ function renderPlacesList(){
   $('#stays').querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{ S.placeFilter=b.dataset.pf; renderPlacesList(); });
   $('#stays').querySelectorAll('.pcard').forEach(card=>{
     const p=S.allPlaces.find(x=>x.id===+card.dataset.pid);
-    card.querySelector('.go').onclick=()=>jumpToPlace(p);
-    card.querySelector('.pren').onclick=()=>{
+    card.onclick=()=>jumpToPlace(p);
+    card.querySelector('.pren').onclick=e=>{
+      e.stopPropagation();
       const info=card.querySelector('.pcard-nm');
       info.innerHTML=`<input class="ren-in" list="placeNames" maxlength="60" placeholder="Name (empty = automatic)" value="${p.kind==='unnamed'?'':esc(p.name)}">`;
       const r=info.querySelector('input'); r.focus(); r.select();
-      r.onkeydown=async e=>{
-        if(e.key==='Escape') return renderPlacesList();
-        if(e.key!=='Enter') return;
+      r.onclick=ev=>ev.stopPropagation();
+      r.onkeydown=async ev=>{
+        ev.stopPropagation();
+        if(ev.key==='Escape') return renderPlacesList();
+        if(ev.key!=='Enter') return;
         r.disabled=true; toast('Saving…');
         try{ await post('brain/names',{lat:p.lat,lon:p.lon,name:r.value.trim()}); toast('Saved'); showPlaces(); }
         catch(err){ toast('Could not save: '+err.message); renderPlacesList(); }
@@ -699,7 +713,7 @@ function showMonth(){
   fit(days.flatMap(geoPts));
   const dist=days.reduce((a,d)=>a+d.dist,0), mov=days.reduce((a,d)=>a+d.moving,0);
   const mLabel=fMonth.format(keyDate(S.month+'-01'));
-  $('#kicker').textContent='TRACES · MONTH';
+  $('#kicker').textContent='';
   $('#title').innerHTML=`${mLabel}<small>Heatmap &amp; monthly overview</small>`;
   $('#dateLbl').textContent=mLabel;
   stats([[(dist/1000).toFixed(0)+' km','Travelled'],[dur(mov),'Moving'],[days.length,'Days']]);
@@ -778,8 +792,8 @@ async function showWeek(mon,anim=true){
   if(thu!==S.month){ try{ await loadMonth(thu); }catch(e){} }
   const end=addDays(mon,6), f=new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short'});
   const wkNum=isoWeek(mon);
-  $('#kicker').textContent=`TRACES · WEEK ${wkNum}`;
-  $('#title').innerHTML=`${f.format(keyDate(mon))} – ${f.format(keyDate(end))}<small>${end.slice(0,4)}</small>`;
+  $('#kicker').textContent='';
+  $('#title').innerHTML=`Week ${wkNum}<small>${f.format(keyDate(mon))} – ${f.format(keyDate(end))} ${end.slice(0,4)}</small>`;
   $('#dateLbl').textContent=`W${wkNum} · ${f.format(keyDate(mon))}`;
   const dist=days.reduce((a,d)=>a+d.dist,0), mov=days.reduce((a,d)=>a+d.moving,0);
   const byPlace=new Map(); days.forEach(d=>d.stays.forEach(s=>{ const e=byPlace.get(s.place)||{s,t:0}; e.t+=s.end-s.start; byPlace.set(s.place,e); }));
@@ -863,8 +877,8 @@ function renderCal(){
 /* ---------- DAY VIEW ---------- */
 function legRow(L){
   const m=MODES[L.mode]||MODES.walk;
-  return `<li class="move leg" data-s="${L.start}">`+
-    `<span class="leg-badge" style="color:${m.c};background:${m.bg};border-color:${m.c}44">${MODE_SVG[L.mode]||MODE_SVG.walk}</span>`+
+  return `<li class="move leg" data-s="${L.start}" style="--leg-c:${m.c}">`+
+    `<span class="leg-badge" style="color:${m.c}">${MODE_SVG[L.mode]||MODE_SVG.walk}</span>`+
     `<span class="nm"><b>${m.l}</b> · ${km(L.dist)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}</span>`+
     `<span class="du" style="display:inline-flex;align-items:center;gap:4px">${dur(L.end-L.start)}<button class="row-btn ed" title="Edit this trip">✎</button></span></li>`;
 }
@@ -873,8 +887,8 @@ function showDay(k,anim=true,keepView=false){
   const D=S.days.get(k); if(!D) return;
   pause(); closePopup(); clearLeg(); S.day=D; S.s=0; S.place=null;
   const open=D.stays.some(s=>s.ongoing)&&k===todayKey();
-  $('#kicker').textContent=open?'TRACES · TODAY · LIVE':'TRACES · DAY';
-  $('#title').innerHTML=`${fLong.format(keyDate(k))}<small>${hhmm(D.start)} – ${open?'now':endTime(D,D.end)} · ${D.pts.length} pts${D.gap>=1800?' · '+dur(D.gap)+' gap':''}</small>`;
+  $('#kicker').textContent=open?'● Live':'';
+  $('#title').innerHTML=`${fLong.format(keyDate(k))}<small>${hhmm(D.start)} – ${open?'now':endTime(D,D.end)}${D.gap>=1800?' · '+dur(D.gap)+' gap':''}</small>`;
   $('#dateLbl').textContent=fShort.format(keyDate(k));
   stats([[km(D.dist),'Distance'],[dur(D.moving),'Moving'],[D.stays.length,'Stops']]);
   modeChips(D.legs);
@@ -884,7 +898,7 @@ function showDay(k,anim=true,keepView=false){
     if(g.type==='stay'){
       const idx=D.stays.indexOf(g.stay);
       const until=g.stay.ongoing&&k===todayKey()?'now':endTime(D,g.end);
-      h+=`<li data-i="${idx}" data-g="${gi}">`+
+      h+=`<li class="stay-item" data-i="${idx}" data-g="${gi}">`+
         `<span class="dot-wrap"><span class="dot" style="background:${mix('#14b8a6','#f43f5e',D.stays.length>1?idx/(D.stays.length-1):0)}"></span></span>`+
         `<span><div class="nm">${esc(g.stay.name)}${g.stay.edited?'<span class="edt" title="Stop set by you">✓</span>':''}`+
         `<span class="row-acts"><button class="row-btn ren" title="Rename place">✎</button>`+
