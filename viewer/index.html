@@ -413,6 +413,7 @@ const MODE_SVG = {
   train:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="16" rx="3"/><path d="M5 10h14M9 18l-2 4M15 18l2 4"/></svg>',
   car:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2M5 17a2 2 0 1 0 4 0m6 0a2 2 0 1 0 4 0"/></svg>',
   flight:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>',
+  unknown:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18h.01"/></svg>',
   stop:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
 };
 const MODES = {
@@ -424,6 +425,7 @@ const MODES = {
   car:{l:'Car',c:'#64748b',bg:'rgba(100,116,139,.14)'},
   flight:{l:'Flight',c:'#0891b2',bg:'rgba(8,145,178,.14)'},
 };
+const UNKNOWN = {l:'Unknown',c:'#94a3b8',bg:'rgba(148,163,184,.14)'};  // a mode this page does not know
 const STOP = {l:'Stop',c:'#f43f5e'};
 
 const $ = s => document.querySelector(s);
@@ -519,7 +521,7 @@ function posAt(D,t){
 const geoPts = D => D.pts.length?D.pts:D.stays;
 function legLine(D,L){
   const c=[posAt(D,L.start)].concat(D.pts.filter(p=>p.tst>L.start&&p.tst<L.end),[posAt(D,L.end)]).map(p=>[p.lon,p.lat]);
-  return {type:'Feature',properties:{c:(MODES[L.mode]||MODES.walk).c,ask:L.ask?1:0},geometry:{type:'LineString',coordinates:c}};
+  return {type:'Feature',properties:{c:(MODES[L.mode]||UNKNOWN).c,ask:L.ask?1:0},geometry:{type:'LineString',coordinates:c}};
 }
 
 /* ---------- Map ---------- */
@@ -630,8 +632,8 @@ function modeChips(legs){
   const list=Object.entries(by).filter(([,d])=>d>=100).sort((a,b)=>b[1]-a[1]);
   $('#modes').hidden = !list.length;
   $('#modes').innerHTML=list.map(([m,d])=>{
-    const M=MODES[m]||MODES.walk;
-    return `<span class="mchip" style="color:${M.c};background:${M.bg};border-color:${M.c}44" title="${M.l}">${MODE_SVG[m]||MODE_SVG.walk}<b>${km(d)}</b></span>`;
+    const M=MODES[m]||UNKNOWN;
+    return `<span class="mchip" style="color:${M.c};background:${M.bg};border-color:${M.c}44" title="${M.l}">${MODE_SVG[m]||MODE_SVG.unknown}<b>${km(d)}</b></span>`;
   }).join('');
 }
 
@@ -740,8 +742,8 @@ function showMonth(){
   const totM=mList.reduce((a,[,d])=>a+d,0)||1;
   if(mList.length){
     html+=`<div class="wbox"><div class="wbox-head"><span>How you moved</span><span class="mono">${(totM/1000).toFixed(0)} km</span></div>`+
-      `<div class="mstack">${mList.map(([m,d])=>`<div style="width:${(d/totM*100).toFixed(1)}%;background:${(MODES[m]||MODES.walk).c}"></div>`).join('')}</div>`+
-      `<div class="mleg">${mList.map(([m,d])=>`<span style="color:${(MODES[m]||MODES.walk).c}">${MODE_SVG[m]||MODE_SVG.walk}<b>${Math.round(d/totM*100)}%</b></span>`).join('')}</div></div>`;
+      `<div class="mstack">${mList.map(([m,d])=>`<div style="width:${(d/totM*100).toFixed(1)}%;background:${(MODES[m]||UNKNOWN).c}"></div>`).join('')}</div>`+
+      `<div class="mleg">${mList.map(([m,d])=>`<span style="color:${(MODES[m]||UNKNOWN).c}">${MODE_SVG[m]||MODE_SVG.unknown}<b>${Math.round(d/totM*100)}%</b></span>`).join('')}</div></div>`;
   }
   // 2. Interactive month calendar
   html+=`<div class="wbox"><div class="wbox-head"><span>Activity calendar</span><span>Tap day</span></div><div class="cal" id="mCal"></div></div>`;
@@ -828,11 +830,11 @@ async function showWeek(mon,anim=true){
     const top=new Map(); D.stays.forEach(s=>top.set(s.name,(top.get(s.name)||0)+s.end-s.start));
     const where=[...top].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([n])=>esc(n)).join(' · ');
     const x=t=>Math.max(0,Math.min(100,(t-D.ds)/86400*100));
-    const strip=D.segs.filter(g=>g.type==='move').flatMap(g=>g.legs).map(L=>`<i style="left:${x(L.start)}%;width:${Math.max(1,x(L.end)-x(L.start))}%;background:${(MODES[L.mode]||MODES.walk).c}"></i>`).join('');
+    const strip=D.segs.filter(g=>g.type==='move').flatMap(g=>g.legs).map(L=>`<i style="left:${x(L.start)}%;width:${Math.max(1,x(L.end)-x(L.start))}%;background:${(MODES[L.mode]||UNKNOWN).c}"></i>`).join('');
     const bm={}; D.legs.forEach(L=>{ bm[L.mode]=(bm[L.mode]||0)+L.dist; });
     const mHtml=Object.entries(bm).filter(([,v])=>v>=100).sort((a,b)=>b[1]-a[1]).map(([m,v])=>{
-      const M=MODES[m]||MODES.walk;
-      return `<span style="color:${M.c}">${MODE_SVG[m]||MODE_SVG.walk}<b>${km(v)}</b></span>`;
+      const M=MODES[m]||UNKNOWN;
+      return `<span style="color:${M.c}">${MODE_SVG[m]||MODE_SVG.unknown}<b>${km(v)}</b></span>`;
     }).join('');
     return `<button class="wday" data-k="${D.key}">
       <div class="wday-top"><b>${fShort.format(keyDate(D.key))}</b><span>${km(D.dist)} · ${dur(D.moving)}</span></div>
@@ -888,9 +890,9 @@ function renderCal(){
 
 /* ---------- DAY VIEW ---------- */
 function legRow(L){
-  const m=MODES[L.mode]||MODES.walk;
+  const m=MODES[L.mode]||UNKNOWN;
   return `<li class="move leg" data-s="${L.start}" style="--leg-c:${m.c}">`+
-    `<span class="leg-badge" style="color:${m.c}">${MODE_SVG[L.mode]||MODE_SVG.walk}</span>`+
+    `<span class="leg-badge" style="color:${m.c}">${MODE_SVG[L.mode]||MODE_SVG.unknown}</span>`+
     `<span class="nm"><b>${m.l}${L.ask?'?':''}</b> · ${km(L.dist)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}</span>`+
     `<span class="du" style="display:inline-flex;align-items:center;gap:4px">${dur(L.end-L.start)}<button class="row-btn ed" title="Edit this trip">✎</button></span></li>`;
 }
@@ -1008,7 +1010,7 @@ function selectLeg(D,L,move=true){
 }
 
 const STEP=30, MIN_PART=30;
-const partColor = m => m==='stop'?STOP.c:m?(MODES[m]||MODES.walk).c:'#94a3b8';
+const partColor = m => m==='stop'?STOP.c:m?(MODES[m]||UNKNOWN).c:'#94a3b8';
 function stopEdit(){
   const E=S.edit; if(!E) return; S.edit=null;
   E.mk.forEach(m=>m.remove()); map.off('click',E.click); E.li.remove();
@@ -1285,7 +1287,7 @@ function drawTimeline(D){
   const x=t=>Math.max(0,Math.min(100,(t-D.ds)/86400*100));
   const block=(cls,s,e,style='')=>`<div class="sg ${cls}" style="left:${x(s)}%;width:${Math.max(.3,x(e)-x(s))}%;${style}"></div>`;
   $('#track').innerHTML=D.segs.map(g=>g.type==='move'&&g.legs.length
-    ? g.legs.map(L=>block('move',L.start,L.end,`background:${(MODES[L.mode]||MODES.walk).c}`)).join('')
+    ? g.legs.map(L=>block('move',L.start,L.end,`background:${(MODES[L.mode]||UNKNOWN).c}`)).join('')
     : block(g.type,g.start,g.end)).join('');
   $('#ticks').innerHTML=[0,3,6,9,12,15,18,21,24].map(h=>`<span style="left:${h/24*100}%">${h}</span>`).join('');
   $('#bar').querySelectorAll('.night').forEach(e=>e.remove());
@@ -1296,7 +1298,7 @@ function setCursor(D,t){
   $('#cursor').style.left=((t-D.ds)/86400*100)+'%';
   $('#clockT').textContent=hhmm(t);
   const g=segAt(D,t), L=g&&g.type==='move'?g.legs.find(L=>t>=L.start&&t<=L.end):null;
-  $('#clockS').textContent=!g?'':g.type==='stay'?'at '+g.stay.name:g.type==='gap'?'no data':L?(MODES[L.mode]||MODES.walk).l:'on the move';
+  $('#clockS').textContent=!g?'':g.type==='stay'?'at '+g.stay.name:g.type==='gap'?'no data':L?(MODES[L.mode]||UNKNOWN).l:'on the move';
   document.querySelectorAll('#stays li[data-i]').forEach(li=>li.classList.toggle('on',!!(g&&g.type==='stay'&&+li.dataset.i===D.stays.indexOf(g.stay))));
   document.querySelectorAll('#stays li.leg').forEach(li=>li.classList.toggle('on',!!(L&&+li.dataset.s===L.start)));
   S.markers.forEach((m,i)=>m.getElement().classList.toggle('on',!!(g&&g.type==='stay'&&D.stays[i]===g.stay)));
@@ -1390,7 +1392,19 @@ async function live(){
   }catch(e){}
 }
 setInterval(live,LIVE_EVERY*1000);
-document.addEventListener('visibilitychange',()=>{ if(!document.hidden) live(); });
+/* On the home screen a page stays open for days: load the new one after an update (once per version) */
+async function checkVersion(){
+  if(S.edit||S.add) return;
+  try{
+    const r=await fetch(location.pathname,{method:'HEAD',cache:'no-store'}), v=r.headers.get('last-modified');
+    if(!r.ok||!v||Date.parse(v)<=Date.parse(document.lastModified)+1000||sessionStorage.getItem('v')===v) return;
+    sessionStorage.setItem('v',v);
+    await fetch(location.href,{cache:'reload'});
+    if(!S.edit&&!S.add) location.reload();
+  }catch(e){}
+}
+checkVersion();
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ live(); checkVersion(); } });
 
 const THEME_ICON={
   auto:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>',
