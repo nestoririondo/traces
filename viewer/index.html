@@ -172,6 +172,14 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .stays .ask{display:flex;gap:4px;align-items:center;font-size:11.5px}
   .stays .ask button{padding:3px 8px;border-radius:7px;background:var(--chip);font-weight:600}
   .stays .ask button.yes{background:#ef4444;color:#fff}
+  .stays li.q{display:block;cursor:default;margin:2px 0 6px 44px;padding:9px 11px;border-radius:12px;background:var(--inset);border:1px dashed var(--line-hi)}
+  .q .qt{font-size:12px;color:var(--muted);line-height:1.4}
+  .q .qt b{color:var(--ink);font-weight:600}
+  .q .qb{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+  .q .qb button{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 11px;border-radius:10px;font-size:12px;font-weight:600;background:var(--solid);border:1px solid var(--line-hi);color:var(--ink)}
+  .q .qb button:hover{border-color:var(--b)}
+  .q .qb button:disabled{opacity:.4}
+  .q .qb .ico{width:15px;height:15px}
   .ren-in{font:inherit;font-size:13.5px;font-weight:600;width:100%;color:var(--ink);background:var(--solid);border:1px solid var(--b);border-radius:8px;padding:4px 8px;outline:none}
 
   /* Inline Trip & Add Editors */
@@ -186,8 +194,8 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .pt button{min-width:28px;height:26px;border-radius:7px;background:var(--chip);font-size:12.5px}
   .editor button:disabled{opacity:.35;cursor:default}
   .part{margin:4px 0 4px 10px;padding:6px 0 6px 12px;border-left:3px solid var(--stay)}
-  .ms{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:6px 0}
-  .ms.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .ms{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;margin:6px 0}
+  .ms.six{grid-template-columns:repeat(7,minmax(0,1fr))}
   .ms button{height:34px;border-radius:9px;background:var(--solid);border:1px solid var(--line);display:grid;place-items:center;transition:border-color .15s,background .15s}
   .ms button.cur{border-color:var(--b);background:var(--b);color:#fff}
   .part .pl{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);margin-top:4px}
@@ -404,6 +412,7 @@ const MODE_SVG = {
   metro:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 11h16M8 19l-2 3M16 19l2 3M8 15h.01M16 15h.01"/></svg>',
   train:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="16" rx="3"/><path d="M5 10h14M9 18l-2 4M15 18l2 4"/></svg>',
   car:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2M5 17a2 2 0 1 0 4 0m6 0a2 2 0 1 0 4 0"/></svg>',
+  flight:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>',
   stop:'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
 };
 const MODES = {
@@ -413,6 +422,7 @@ const MODES = {
   metro:{l:'Metro',c:'#3b82f6',bg:'rgba(59,130,246,.14)'},
   train:{l:'Train',c:'#ef4444',bg:'rgba(239,68,68,.14)'},
   car:{l:'Car',c:'#64748b',bg:'rgba(100,116,139,.14)'},
+  flight:{l:'Flight',c:'#0891b2',bg:'rgba(8,145,178,.14)'},
 };
 const STOP = {l:'Stop',c:'#f43f5e'};
 
@@ -509,7 +519,7 @@ function posAt(D,t){
 const geoPts = D => D.pts.length?D.pts:D.stays;
 function legLine(D,L){
   const c=[posAt(D,L.start)].concat(D.pts.filter(p=>p.tst>L.start&&p.tst<L.end),[posAt(D,L.end)]).map(p=>[p.lon,p.lat]);
-  return {type:'Feature',properties:{c:(MODES[L.mode]||MODES.walk).c},geometry:{type:'LineString',coordinates:c}};
+  return {type:'Feature',properties:{c:(MODES[L.mode]||MODES.walk).c,ask:L.ask?1:0},geometry:{type:'LineString',coordinates:c}};
 }
 
 /* ---------- Map ---------- */
@@ -536,13 +546,14 @@ function addLayers(){
   map.addSource('legs',{type:'geojson',data:empty});
   map.addLayer({id:'legs-case',type:'line',source:'legs',layout:vis,paint:{'line-color':caseColor,'line-width':['interpolate',['linear'],['zoom'],10,5,16,11],'line-opacity':.95}});
   map.addLayer({id:'legs',type:'line',source:'legs',layout:vis,paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,2.5,16,6]}});
+  map.addLayer({id:'legs-ask',type:'line',source:'legs',filter:['==',['get','ask'],1],layout:{...vis,'line-cap':'butt'},paint:{'line-color':caseColor,'line-width':['interpolate',['linear'],['zoom'],10,2.5,16,6],'line-dasharray':[1.5,1.5]}});
   map.addSource('sel',{type:'geojson',data:empty});
   map.addLayer({id:'sel-case',type:'line',source:'sel',layout:vis,paint:{'line-color':mapDark()?'#f8fafc':'#0f172a','line-width':['interpolate',['linear'],['zoom'],10,8,16,16]}});
   map.addLayer({id:'sel',type:'line',source:'sel',layout:vis,paint:{'line-color':['get','c'],'line-width':['interpolate',['linear'],['zoom'],10,4.5,16,10]}});
   map.addSource('trail',{type:'geojson',data:empty});
   map.addLayer({id:'trail',type:'line',source:'trail',layout:vis,paint:{'line-color':mapDark()?'#f8fafc':'#0f172a','line-width':['interpolate',['linear'],['zoom'],10,3,16,7],'line-opacity':.9}});
 }
-const DAY_LAYERS=['route','legs-case','legs','trail','sel-case','sel'];
+const DAY_LAYERS=['route','legs-case','legs','legs-ask','trail','sel-case','sel'];
 
 function setMode(m){
   S.mode=m; S.place=null; pause(); closePopup(); clearLeg();
@@ -720,6 +731,7 @@ function showMonth(){
   const allLegs=days.flatMap(d=>d.legs);
   modeChips(allLegs);
   $('#toolsBar').innerHTML='<a class="back" href="brain/regions.otrw" download>⤓ OwnTracks regions</a>';
+  askChip();
 
   let html='';
   // 1. Mode share stacked bar
@@ -879,8 +891,43 @@ function legRow(L){
   const m=MODES[L.mode]||MODES.walk;
   return `<li class="move leg" data-s="${L.start}" style="--leg-c:${m.c}">`+
     `<span class="leg-badge" style="color:${m.c}">${MODE_SVG[L.mode]||MODE_SVG.walk}</span>`+
-    `<span class="nm"><b>${m.l}</b> · ${km(L.dist)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}</span>`+
+    `<span class="nm"><b>${m.l}${L.ask?'?':''}</b> · ${km(L.dist)}${L.fixed?'<span class="fx" title="set by you">✓</span>':''}</span>`+
     `<span class="du" style="display:inline-flex;align-items:center;gap:4px">${dur(L.end-L.start)}<button class="row-btn ed" title="Edit this trip">✎</button></span></li>`;
+}
+
+/* ---------- Trips the app is not sure about ---------- */
+function askRow(D,x){  // x = a leg or a silence with .ask {start,end,modes}
+  const i=D.segs.findIndex(g=>g===x||(g.legs&&g.legs.includes(x)));
+  const from=D.segs.slice(0,i).reverse().find(g=>g.type==='stay'), to=D.segs.slice(i+1).find(g=>g.type==='stay');
+  const way=x.type==='gap'&&from&&to&&from.stay.name!==to.stay.name?` from <b>${esc(from.stay.name)}</b> to <b>${esc(to.stay.name)}</b>`:'';
+  return `<li class="q" data-q="${x.ask.start}"><div class="qt">How did you travel${way}? <b>${km(x.dist)}</b>, ${hhmm(x.start)} – ${endTime(D,x.end)}</div><div class="qb">`+
+    x.ask.modes.filter(m=>MODES[m]).map(m=>`<button data-am="${m}"><span style="color:${MODES[m].c};display:grid">${MODE_SVG[m]}</span>${MODES[m].l}</button>`).join('')+
+    '<button data-am="">Other…</button></div></li>';
+}
+async function answer(D,x,mode,li){
+  if(!mode){ if(x.type==='gap') startAdd(D,x,li); else editLeg(D,x); return; }
+  li.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{ await post('brain/trips',{start:x.ask.start,end:x.ask.end,mode}); }
+  catch(e){ li.querySelectorAll('button').forEach(b=>b.disabled=false); return toast('Could not save: '+e.message); }
+  toast('Saved as '+MODES[mode].l.toLowerCase());
+  await loadMonth(S.month); renderCal(); showDay(D.key,false,true);
+}
+function openQuestions(){  // [[day, start]] of this month, a trip over midnight only once
+  const seen=new Set(), out=[];
+  [...S.days.keys()].sort().forEach(k=>{ const D=S.days.get(k);
+    D.segs.flatMap(g=>g.type==='gap'?[g]:g.legs||[]).forEach(x=>{ if(x.ask&&!seen.has(x.ask.start)){ seen.add(x.ask.start); out.push([k,x.ask.start]); } }); });
+  return out;
+}
+function askChip(){
+  const Q=openQuestions(); if(!Q.length) return;
+  const b=document.createElement('button'); b.className='back'; b.textContent=`${Q.length} trip${Q.length>1?'s':''} to confirm this month`;
+  b.onclick=()=>{
+    const here=S.mode==='day'&&S.day?S.day.key:'', next=(Q.find(q=>q[0]===here)||Q.find(q=>q[0]>here)||Q[0]);
+    if(S.mode!=='day') setMode('day');
+    if(next[0]!==here) showDay(next[0]);
+    const li=$(`#stays li.q[data-q="${next[1]}"]`); if(li) li.scrollIntoView({block:'center',behavior:'smooth'});
+  };
+  $('#toolsBar').append(b);
 }
 
 function showDay(k,anim=true,keepView=false){
@@ -909,8 +956,9 @@ function showDay(k,anim=true,keepView=false){
       h+=`<li class="move gap" data-g="${gi}"><span class="dot-wrap"><span class="dot" style="background:var(--stay);box-shadow:none"></span></span>`+
         `<span class="nm">No data · ${dur(g.end-g.start)}${g.dist>=150?' · '+km(g.dist):''}</span>`+
         `<button class="add-gap add1">+ Add</button></li>`;
+      if(g.ask) h+=askRow(D,g);
     } else if(g.dist>=150||g.legs.some(L=>L.fixed)){
-      g.legs.filter(L=>L.dist>=100||L.fixed||g.legs.length===1).forEach(L=>{ h+=legRow(L); });
+      g.legs.filter(L=>L.dist>=100||L.fixed||g.legs.length===1).forEach(L=>{ h+=legRow(L)+(L.ask?askRow(D,L):''); });
     }
   });
   $('#stays').innerHTML=h||'<li class="hint" style="display:block;padding:12px">Not enough points to detect stops yet.</li>';
@@ -919,6 +967,11 @@ function showDay(k,anim=true,keepView=false){
   $('#stays').querySelectorAll('.add1').forEach(b=>b.onclick=e=>{ e.stopPropagation(); startAdd(D,D.segs[+b.closest('li').dataset.g],b.closest('li')); });
   $('#stays').querySelectorAll('.tme').forEach(b=>b.onclick=e=>{ e.stopPropagation(); editStayTimes(D,+b.closest('li').dataset.i); });
   $('#stays').querySelectorAll('.rms').forEach(b=>b.onclick=e=>{ e.stopPropagation(); askRemoveStay(D,+b.closest('li').dataset.i); });
+  $('#stays').querySelectorAll('li.q').forEach(li=>{
+    const x=D.segs.flatMap(g=>g.type==='gap'?[g]:g.legs||[]).find(x=>x.ask&&x.ask.start===+li.dataset.q);
+    li.querySelectorAll('[data-am]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); answer(D,x,b.dataset.am,li); });
+  });
+  askChip();
   $('#stays').querySelectorAll('li.leg').forEach(li=>{
     const L=D.legs.find(x=>x.start===+li.dataset.s);
     li.onclick=()=>{ if(S.edit) return; S.leg===L?clearLeg():selectLeg(D,L); };

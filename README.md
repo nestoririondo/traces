@@ -180,6 +180,11 @@ everything else from this repo.
 | `data/places-state.json` | Names found on OpenStreetMap (each place is looked up only once) |
 | `data/summaries/` | The Markdown notes: `daily/`, `weekly/`, `places/` |
 
+The lists in `brain/geo/` ship with the app, so guessing how you moved sends nothing to anyone. Airports come from
+[OurAirports](https://ourairports.com/data/) (public domain), stations from
+[Trainline](https://github.com/trainline-eu/stations) (ODbL 1.0, Europe only), and bus stops from
+© OpenStreetMap contributors (ODbL 1.0, only the areas set in `brain/geo/build_geo.py`; add yours there).
+
 To update Traces: `git pull && ./setup.sh`.
 
 ## How it works
@@ -195,7 +200,7 @@ browser ──── map page ◀───────────────�
 | Part | What it does |
 |---|---|
 | **recorder** | The official [OwnTracks Recorder](https://github.com/owntracks/recorder); stores what the phone sends |
-| **brain** (`brain/`) | Plain Python, standard library only. Finds stops on the continuous stream of points (a night at home that crosses midnight is one stop), tells gaps in the data from staying put, splits trips into legs and guesses the mode from iOS motion activity, speed, lost GPS underground and air-pressure steps on station stairs. Reruns every 30 minutes and whenever you rename or correct something |
+| **brain** (`brain/`) | Plain Python, standard library only. Finds stops on the continuous stream of points (a night at home that crosses midnight is one stop), tells gaps in the data from staying put, splits trips into legs and guesses the mode (walk, bike, bus, metro, train, car, flight) from iOS motion activity, speed, lost GPS, airports, railway stations, which cities have a metro, and your earlier corrections. When it is not sure, the map asks you with one tap. Reruns every 30 minutes and whenever you rename or correct something |
 | **viewer** (`viewer/`) | One HTML file, no build step: [MapLibre GL](https://maplibre.org) with [OpenFreeMap](https://openfreemap.org) tiles, served by Caddy |
 
 Run the brain by hand: `python3 brain/traces_brain.py [--no-lookup]` (it reads `TRACES_DATA`, default

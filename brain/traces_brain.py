@@ -23,6 +23,8 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import traces_modes as modes
+
 # ---------- settings ----------
 DATA = Path(os.environ.get("TRACES_DATA", Path(__file__).resolve().parent.parent / "data"))
 USER = os.environ.get("TRACES_USER", "")      # OwnTracks user/device; empty = the only one there is
@@ -45,13 +47,14 @@ HOME_MIN_NIGHT = 6 * 3600   # s of night-time (00-06) needed to call a place Hom
 WORK_MIN = 6 * 3600         # s of weekday 09-17 needed to call a place Work
 # how you moved — see classify_legs()
 CELL_ACC = 500           # m: a fix this rough means GPS was lost (underground, inside a train)
+ROUGH_NEAR = 400         # m: a rough fix this close to where you were still counts as there
 PRESSURE_STEP = 0.06     # kPa within 3 min ≈ 5 m up/down: stairs into a station (only used in vehicles)
 LEG_MIN_SEC, LEG_MIN_M = 180, 300   # shorter legs are folded into their neighbour
 FIX_MIN_SEC = 20         # s: leftovers of your corrections shorter than this are dropped
 # ------------------------------
 
 MODES = {"walk": "🚶 walk", "bike": "🚲 bike", "bus": "🚌 bus/tram", "metro": "🚇 metro",
-         "train": "🚆 train", "car": "🚗 car"}
+         "train": "🚆 train", "car": "🚗 car", "flight": "✈️ flight"}
 
 
 def find_store():
@@ -165,6 +168,28 @@ def _parse_rec(f):
     return out
 
 
+def good_points(raw):
+    """The points exact enough for the map. In a long silence, the rough fixes that still fit where you
+    were (or where you turned up) are added there: they tell when you really left and arrived."""
+    good = [{"tst": r["tst"], "lat": r["lat"], "lon": r["lon"]} for r in raw if r["acc"] <= MAX_ACC]
+    raw_t, extra = [r["tst"] for r in raw], []
+    for a, b in zip(good, good[1:]):
+        if b["tst"] - a["tst"] < GAP_MIN or hav(a, b) < GAP_STAY_RADIUS:
+            continue
+        rough = raw[bisect.bisect_right(raw_t, a["tst"]):bisect.bisect_left(raw_t, b["tst"])]
+        fits = lambda r, x: hav(r, x) <= max(r["acc"], ROUGH_NEAR) and hav(r, x) < hav(a, b) / 2
+        i, j = 0, len(rough)
+        while i < j and fits(rough[i], a):
+            i += 1
+        while j > i and fits(rough[j - 1], b):
+            j -= 1
+        if i:
+            extra.append({"tst": rough[i - 1]["tst"], "lat": a["lat"], "lon": a["lon"]})
+        if j < len(rough):
+            extra.append({"tst": rough[j]["tst"], "lat": b["lat"], "lon": b["lon"]})
+    return sorted(good + extra, key=lambda x: x["tst"]) if extra else good
+
+
 def load_points():
     files = sorted(store().glob("*.rec"))
     sig = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files)
@@ -187,7 +212,7 @@ def load_points():
             if ma:
                 x["ma"] |= ma
     raw = sorted(raw.values(), key=lambda r: r["tst"])
-    good = [{"tst": r["tst"], "lat": r["lat"], "lon": r["lon"]} for r in raw if r["acc"] <= MAX_ACC]
+    good = good_points(raw)
     _PTS_CACHE["sig"], _PTS_CACHE["val"] = sig, (good, raw)
     return good, raw  # good points for the map; raw (incl. rough fixes) for how you moved
 
@@ -335,7 +360,9 @@ def hop_class(a, b, rw, ra):
     dt = b["tst"] - a["tst"]
     kmh = hav(a, b) / dt * 3.6 if dt > 0 else 0
     acts = set().union(*(r["ma"] for r in rw + ra))
-    if "automotive" in acts or any(r["acc"] >= CELL_ACC for r in rw):
+    if "automotive" in acts:
+        return "vehicle", True
+    if "cycling" not in acts and any(r["acc"] >= CELL_ACC for r in rw) and kmh >= (9 if acts else 7):
         return "vehicle", True
     if "cycling" in acts:
         return "bike", True
@@ -348,22 +375,27 @@ def hop_class(a, b, rw, ra):
     return ("walk" if kmh < 7 else "bike"), False
 
 
-def rail_hint(raw, raw_t, start, end):
-    """Underground or elevated rail: GPS lost (rough cell fixes) or quick pressure steps
-    (stairs into a station) around a vehicle leg. Buses stay at street level with GPS."""
+def rail_signs(raw, raw_t, start, end):
+    """(times GPS was lost, stairs): rough cell fixes during a ride, quick pressure steps around it (stairs into a
+    station). Both also happen in hills and valleys, so they only count where there is a metro."""
     rw = raw[bisect.bisect_left(raw_t, start - 300):bisect.bisect_right(raw_t, end + 300)]
-    if any(r["acc"] >= CELL_ACC for r in rw if start <= r["tst"] <= end):
-        return True
     ps = [r for r in rw if r["p"] is not None]
-    return any(abs(b["p"] - a["p"]) >= PRESSURE_STEP and 0 < b["tst"] - a["tst"] <= 180 for a, b in zip(ps, ps[1:]))
+    return sum(r["acc"] >= CELL_ACC for r in rw if start <= r["tst"] <= end), \
+        any(abs(b["p"] - a["p"]) >= PRESSURE_STEP and 0 < b["tst"] - a["tst"] <= 180 for a, b in zip(ps, ps[1:]))
 
 
-def run_dist(run, t0, t1):
+def real_hop(a, b):
+    """False for a GPS jump: faster than 250 km/h, or 360 when it lasts (a high-speed train)."""
+    dt = b["tst"] - a["tst"]
+    return dt > 0 and hav(a, b) / dt < (100 if dt >= 120 else 70)
+
+
+def run_dist(run, t0, t1, flying=False):
     """Metres travelled between t0 and t1, also when they fall between two points."""
     d = 0
     for a, b in zip(run, run[1:]):
         dt, o, m = b["tst"] - a["tst"], min(b["tst"], t1) - max(a["tst"], t0), hav(a, b)
-        if dt > 0 and o > 0 and m / dt < 70:
+        if o > 0 and (flying or real_hop(a, b)):
             d += m * o / dt
     return d
 
@@ -384,9 +416,9 @@ def apply_exact(legs, run, fixes):
             b = g["end"] if g["end"] - b < FIX_MIN_SEC else b
             for s, e, fixed in ((g["start"], a, False), (a, b, True), (b, g["end"], False)):
                 if e > s:
-                    p = dict(g, start=s, end=e, dist=run_dist(run, s, e))
+                    p = dict(g, start=s, end=e, dist=run_dist(run, s, e, (f["mode"] if fixed else g["mode"]) == "flight"))
                     if fixed:
-                        p["mode"], p["fixed"] = f["mode"], True
+                        p["mode"], p["fixed"], p["conf"], p["alts"] = f["mode"], True, 1, [f["mode"]]
                     out.append(p)
         legs = out
     return legs
@@ -408,24 +440,30 @@ def set_fix(fixes, start, end, mode):
     return sorted(out, key=lambda f: f["start"])
 
 
-def classify_legs(run, raw, raw_t, fixes):
-    """Split one trip into legs (e.g. 🚲 1 km → 🚇 4 km → 🚶 0.3 km)."""
+def classify_legs(run, raw, raw_t, fixes, known=()):
+    """Split one trip into legs (e.g. 🚲 1 km → 🚇 4 km → 🚶 0.3 km). Each leg gets how
+    sure that is (conf), the likeliest modes (alts) and whether to ask you (ask). known = modes.learned()."""
     legs = []
-    for a, b in zip(run, run[1:]):
-        dt, d = b["tst"] - a["tst"], hav(a, b)
-        if dt > 0 and d / dt >= 70:  # GPS jump faster than 250 km/h
+    air = {k: conf for s, e, conf in modes.find_flights(run) for k in range(s, e)}
+    for n, (a, b) in enumerate(zip(run, run[1:])):
+        d = hav(a, b)
+        if n in air:
+            legs.append({"mode": "flight", "start": a["tst"], "end": b["tst"], "dist": d, "ev": True, "conf": air[n]})
+            continue
+        if not real_hop(a, b):
             d = 0
         i = bisect.bisect_left(raw_t, a["tst"])
         rw = raw[bisect.bisect_right(raw_t, a["tst"]):bisect.bisect_right(raw_t, b["tst"])]
         ra = [raw[i]] if i < len(raw) and raw_t[i] == a["tst"] else []
         c, ev = hop_class(a, b, rw, ra)
         legs.append({"mode": c, "start": a["tst"], "end": b["tst"], "dist": d, "ev": ev})
-    for k, g in enumerate(legs):  # steps we can't tell take the mode of the step before (or after)
-        if g["mode"] is None:
-            g["mode"] = next((h["mode"] for h in legs[k - 1::-1] if h["mode"]), None) if k else None
-    for k in range(len(legs) - 1, -1, -1):
-        if legs[k]["mode"] is None:
-            legs[k]["mode"] = legs[k + 1]["mode"] if k + 1 < len(legs) else "walk"
+    for near in (range(1, len(legs)), range(len(legs) - 2, -1, -1)):  # steps we can't tell: as the step before (or after)
+        for k in near:
+            nb = legs[k - 1 if near.step > 0 else k + 1]["mode"]
+            if legs[k]["mode"] is None and nb != "flight":
+                legs[k]["mode"] = nb
+    for g in legs:
+        g["mode"] = g["mode"] or "walk"
 
     def join():
         out = []
@@ -441,40 +479,98 @@ def classify_legs(run, raw, raw_t, fixes):
     # a short "bike" leg next to a train/bus, with no cycling signal, is the walk to the station
     for k, g in enumerate(legs):
         near = [legs[j] for j in (k - 1, k + 1) if 0 <= j < len(legs)]
-        if g["mode"] == "bike" and not g["ev"] and g["dist"] < 1500 and any(h["mode"] == "vehicle" for h in near):
-            g["mode"] = "walk"
+        if g["mode"] == "bike" and not g["ev"] and any(h["mode"] == "vehicle" for h in near):
+            if g["dist"] / max(1, g["end"] - g["start"]) * 3.6 >= 20:  # the ride itself, slowed down in town
+                g["mode"] = "vehicle"
+            elif g["dist"] < 1500:
+                g["mode"] = "walk"
     legs = join()
 
     while len(legs) > 1:  # fold tiny legs into the bigger neighbour
-        small = [i for i, g in enumerate(legs) if g["end"] - g["start"] < LEG_MIN_SEC or g["dist"] < LEG_MIN_M]
+        ground = lambda i: 0 <= i < len(legs) and legs[i]["mode"] != "flight"
+        small = [i for i, g in enumerate(legs) if (g["end"] - g["start"] < LEG_MIN_SEC or g["dist"] < LEG_MIN_M)
+                 and ground(i) and (ground(i - 1) or ground(i + 1))]
         if not small:
             break
         i = min(small, key=lambda i: legs[i]["dist"])
-        nb = [j for j in (i - 1, i + 1) if 0 <= j < len(legs)]
+        nb = [j for j in (i - 1, i + 1) if ground(j)]
         j = max(nb, key=lambda j: legs[j]["dist"])
         legs[i]["mode"] = legs[j]["mode"]
         legs = join()
+    legs = split_at_waits(legs, run)
     for g in legs:
-        sec = g["end"] - g["start"]
-        kmh = g["dist"] / sec * 3.6 if sec > 0 else 0
-        if g["mode"] == "vehicle":
-            g["mode"] = "metro" if rail_hint(raw, raw_t, g["start"], g["end"]) else "train" if kmh >= 40 else "bus"
+        guess_mode(g, run, raw, raw_t, known)
     # your corrections win. Older ones (no "exact") cover a leg if they overlap at least half of it
     for g in legs:
         for f in fixes:
             if not f.get("exact") and min(g["end"], f["end"]) - max(g["start"], f["start"]) >= (g["end"] - g["start"]) / 2:
-                g["mode"], g["fixed"] = f["mode"], True
+                g["mode"], g["fixed"], g["conf"], g["alts"] = f["mode"], True, 1, [f["mode"]]
     legs = apply_exact(legs, run, fixes)
     out = []
     for g in legs:
         if out and out[-1]["mode"] == g["mode"]:
             out[-1]["end"], out[-1]["dist"] = g["end"], out[-1]["dist"] + g["dist"]
             out[-1]["fixed"] = out[-1].get("fixed") or g.get("fixed")
+            out[-1]["conf"] = min(out[-1]["conf"], g["conf"])
         else:
             out.append(g)
     for g in out:
         g.pop("ev", None)
+        g["ask"] = not g.get("fixed") and g["conf"] < modes.UNSURE and g["dist"] >= modes.ASK_MIN_M
     return out
+
+
+def split_at_waits(legs, run):
+    """A ride with a wait at a bus station in it is two rides (e.g. 🚗 to the station → 🚌). Only at
+    stations: next to an ordinary stop it could just as well be a traffic jam."""
+    out = []
+    for g in legs:
+        pts = [x for x in run if g["start"] <= x["tst"] <= g["end"]]
+        for i, j in modes.waits(pts) if g["mode"] == "vehicle" else ():
+            t = pts[i]["tst"]
+            before, after = run_dist(run, g["start"], t), run_dist(run, t, g["end"])
+            if modes.at_bus_station(pts[i:j + 1]) and min(before, after) >= modes.ASK_MIN_M:
+                out.append(dict(g, end=t, dist=before))
+                g = dict(g, start=t, dist=after)
+        out.append(g)
+    return out
+
+
+def waited_for_bus(raw, raw_t, start):
+    """0 = no wait seen, 1 = at a bus stop, 2 = at a bus station, just before or as the ride starts."""
+    pts = raw[bisect.bisect_left(raw_t, start - 6 * 3600):bisect.bisect_right(raw_t, start + modes.WAIT_MAX)]
+    for i, j in modes.waits(pts):
+        if pts[i]["tst"] <= start + 60 and pts[j]["tst"] >= start - 120:
+            return 2 if modes.at_bus_station(pts[i:j + 1]) else 1
+    return 0
+
+
+def guess_mode(g, run, raw, raw_t, known):
+    """Sets mode, conf and alts of one leg ("vehicle" becomes car, bus, metro or train)."""
+    if g["mode"] == "flight":
+        g["alts"] = ["flight", "train"]
+        return
+    pts = [x for x in run if g["start"] <= x["tst"] <= g["end"]]
+    a, b, sec = pts[0], pts[-1], g["end"] - g["start"]
+    lost, stairs = rail_signs(raw, raw_t, g["start"], g["end"])
+    if g["mode"] == "vehicle":
+        # your earlier answer for this trip says more than a wait
+        waited = 0 if modes.like_before(a, b, known) else waited_for_bus(raw, raw_t, g["start"])
+        top = max((hav(x, y) / (y["tst"] - x["tst"]) for x, y in zip(pts, pts[1:])
+                   if y["tst"] - x["tst"] >= 120 and real_hop(x, y)), default=0)
+        g["mode"], g["conf"], g["alts"] = modes.rank(modes.vehicle(a, b, g["dist"], sec, top, lost, stairs, known, waited))
+        if waited and g["mode"] == "bus":
+            g["conf"] = min(g["conf"], modes.UNSURE - 0.01)  # a good hint, not a proof: still ask
+        return
+    # on foot or by bike: sure with motion activity, else only as good as a guess from speed
+    w = {"walk": {"walk": 9, "bike": 1}, "bike": {"bike": 9, "car": 1}}[g["mode"]] if g["ev"] else \
+        {"walk": {"walk": 8, "bike": 1, "bus": 1}, "bike": {"bike": 5, "bus": 2, "car": 2, "walk": 1}}[g["mode"]]
+    unclear = g["mode"] == "bike" and lost and modes.same_metro(a, b)  # a bike does not lose GPS, a metro does
+    if unclear:
+        w["metro"] = 7
+    if unclear or not g["ev"]:
+        modes.remember(w, a, b, known)
+    g["mode"], g["conf"], g["alts"] = modes.rank(w)
 
 
 def main_mode(legs):
@@ -486,6 +582,7 @@ def timeline(p, stays, now, raw, fixes):
     """Everything from the first point to now as stay / move / gap segments."""
     tsts = [x["tst"] for x in p]
     raw_t = [r["tst"] for r in raw]
+    known = modes.learned(fixes, raw)
     segs = []
 
     def between(t0, a, t1, b):
@@ -496,16 +593,19 @@ def timeline(p, stays, now, raw, fixes):
 
         def flush():
             if len(run) > 1 and run[-1]["tst"] > run[0]["tst"]:
-                legs = classify_legs(run, raw, raw_t, fixes)
+                legs = classify_legs(run, raw, raw_t, fixes, known)
                 segs.append({"type": "move", "start": run[0]["tst"], "end": run[-1]["tst"],
                              "dist": sum(g["dist"] for g in legs), "legs": legs, "mode": main_mode(legs)})
 
-        for x, y in zip(chain, chain[1:]):
-            # a silence is a gap, unless you said how you moved then (a trip you added)
-            if y["tst"] - x["tst"] >= GAP_MIN and not any(
+        air = {k for s, e, _ in modes.find_flights(chain) for k in range(s, e)}
+        for n, (x, y) in enumerate(zip(chain, chain[1:])):
+            # a silence is a gap, unless it was a flight or you said how you moved then (a trip you added)
+            if y["tst"] - x["tst"] >= GAP_MIN and n not in air and not any(
                     min(f["end"], y["tst"]) - max(f["start"], x["tst"]) >= (y["tst"] - x["tst"]) / 2 for f in fixes):
                 flush()
-                segs.append({"type": "gap", "start": x["tst"], "end": y["tst"], "dist": hav(x, y)})
+                segs.append({"type": "gap", "start": x["tst"], "end": y["tst"], "dist": hav(x, y),
+                             "ask": hav(x, y) >= modes.ASK_MIN_M,
+                             "alts": modes.rank(modes.silence(x, y, y["tst"] - x["tst"], known))[2]})
                 run[:] = [y]
             else:
                 run.append(y)
@@ -551,9 +651,9 @@ def split_days(segs, p):
         t = g["start"]
         while t < g["end"]:
             e = min(g["end"], next_midnight(t))
-            part = dict(g, start=t, end=e)
+            part = dict(g, start=t, end=e, full=(g["start"], g["end"]))
             if "legs" in g:  # a trip over midnight: keep the legs (or parts of them) of this day
-                part["legs"] = [dict(L, start=max(L["start"], t), end=min(L["end"], e),
+                part["legs"] = [dict(L, start=max(L["start"], t), end=min(L["end"], e), full=(L["start"], L["end"]),
                                      dist=L["dist"] * (min(L["end"], e) - max(L["start"], t)) / max(1, L["end"] - L["start"]))
                                 for L in g["legs"] if L["end"] > t and L["start"] < e]
                 part["dist"] = sum(L["dist"] for L in part["legs"])
@@ -757,10 +857,14 @@ def month_json(R, mk):
                 used.add(s["place"]["id"])
             else:
                 o["dist"] = round(g["dist"])
+                if g.get("ask"):  # a silence: how did you get there?
+                    o["ask"] = {"start": g["full"][0], "end": g["full"][1], "modes": g["alts"]}
                 if g.get("mode"):
                     o["mode"] = g["mode"]
                 if g.get("legs"):
                     o["legs"] = [{"mode": L["mode"], "start": L["start"], "end": L["end"], "dist": round(L["dist"]),
+                                  "conf": round(L["conf"], 2),
+                                  **({"ask": {"start": L["full"][0], "end": L["full"][1], "modes": L["alts"]}} if L["ask"] else {}),
                                   **({"fixed": True} if L.get("fixed") else {})} for L in g["legs"]]
             segs.append(o)
         days[k] = {"ds": day_start(k), "dist": round(D["dist"]), "moving": D["moving"], "gap": D["gap"],
@@ -795,8 +899,8 @@ def daily_note(key, D):
             lines.append(f"| {t} | ⋯ no data ({g['dist'] / 1000:.1f} km apart) | {dur(g['end'] - g['start'])} |")
         elif g["dist"] >= 150:
             legs = [L for L in g.get("legs", []) if L["dist"] >= 150]
-            how = " + ".join(f"{MODES[L['mode']]} {L['dist'] / 1000:.1f} km" for L in legs) if len(legs) > 1 \
-                else MODES.get(g.get("mode"), "")
+            how = " + ".join(f"{MODES[L['mode']]}{'?' if L['ask'] else ''} {L['dist'] / 1000:.1f} km" for L in legs) if len(legs) > 1 \
+                else MODES.get(g.get("mode"), "") + ("?" if any(L["ask"] for L in legs) else "")
             lines.append(f"| {t} | → {g['dist'] / 1000:.1f} km{' · ' + how if how else ''} | {dur(g['end'] - g['start'])} |")
     lines += ["", f"[Open this day on the map]({VIEWER_URL}/?day={key})" if VIEWER_URL else "", ""]
     return "\n".join(lines)
