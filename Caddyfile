@@ -27,6 +27,8 @@
 		respond `window.TRACES_CONFIG = {tz: "{$TRACES_TZ:UTC}"};`
 	}
 	handle {
+		# always ask for a newer page first: an installed app would keep showing its old copy
+		header Cache-Control "no-cache"
 		root * /srv
 		file_server
 	}
