@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Traces</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" id="themeColor" content="#0b1019">
 <script>
@@ -115,10 +115,14 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .p-top small{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:4px;font-family:var(--mono)}
   #addBtn{padding:6px 11px;border-radius:10px;font-size:12px;font-weight:600;background:var(--inset);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
   #addBtn:hover{border-color:var(--b);color:var(--b)}
-  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:2px}
-  .stat{background:transparent;border:0;border-radius:0;padding:2px 0;text-align:left}
-  .stat b{display:block;font-size:16px;font-weight:700;font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-  .stat span{display:block;font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+  .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:2px}
+  .stat{background:var(--inset);border:1px solid var(--line);border-radius:11px;padding:8px 9px;text-align:left}
+  .stat b{display:block;font-size:15.5px;font-weight:700;font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .stat span{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:3px;font-weight:600}
+  .stat span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--st-c,var(--faint));flex:none}
+  .stat:nth-child(1){--st-c:var(--a)}
+  .stat:nth-child(2){--st-c:var(--b)}
+  .stat:nth-child(3){--st-c:var(--c)}
   .modes{display:flex;flex-wrap:wrap;gap:6px}
   .mchip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:10px;font-size:11.5px;font-weight:600;font-family:var(--mono);border:1px solid var(--line);background:var(--inset)}
   .mchip .ico{width:16px;height:16px}
@@ -143,7 +147,7 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   .stays .du{font-size:11.5px;color:var(--faint);font-family:var(--mono);white-space:nowrap}
   /* Transport leg: visual connector line between stops */
   .stays li.move{padding:8px 11px;margin:0;border-radius:10px}
-  .stays li.move::before{content:"";position:absolute;left:24px;top:-4px;bottom:-4px;width:2.5px;background:var(--leg-c,var(--line-hi));opacity:.55;border-radius:2px;pointer-events:none}
+  .stays li.move::before{content:"";position:absolute;left:23.75px;top:1px;bottom:1px;width:2.5px;background:var(--leg-c,var(--line-hi));opacity:.6;border-radius:2px;pointer-events:none}
   .stays li.move:hover,.stays li.move.on{background:var(--hover)}
   .stays li.move .nm{font-size:12px;font-weight:500;color:var(--muted)}
   .stays li.move .nm b{color:var(--ink);font-weight:600}
@@ -307,21 +311,124 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
   #empty{position:fixed;inset:0;display:none;place-items:center;z-index:15;pointer-events:none}
   #empty div{padding:18px 22px;max-width:340px;text-align:center;pointer-events:auto}
   .maplibregl-ctrl-bottom-right{bottom:86px;right:14px}
+  .maplibregl-ctrl-attrib,.maplibregl-ctrl-logo{display:none!important}
 
-  /* ===== RESPONSIVE: NARROW WINDOWS & PHONES (ZERO OVERLAP!) ===== */
+  /* Mobile-only elements (hidden on desktop) */
+  #mobScrim{display:none}
+  .mob-dock-bar{display:none}
+
+  /* ===== RESPONSIVE: CLEAN MAP-FIRST MOBILE LAYOUT (<= 860px) ===== */
   @media (max-width:860px){
-    :root{--sheet:44vh}
-    #top-bar{left:10px;right:10px;top:calc(env(safe-area-inset-top) + 10px);gap:6px}
-    #top-right{top:auto;bottom:calc(var(--sheet) + var(--tl,70px) + 22px);right:10px;flex-direction:column}
-    #calPop{left:50%;right:auto;transform:translateX(-50%)}
-    #panel{top:auto;left:10px;right:10px;bottom:calc(var(--tl,70px) + 18px);width:auto;height:var(--sheet);transition:height .25s cubic-bezier(.2,.8,.2,1)}
-    #panel.dragging{transition:none}
-    body:not(.day) #panel{bottom:calc(env(safe-area-inset-bottom) + 10px);height:50vh}
-    .grab{display:flex;justify-content:center;padding:8px 0 4px;cursor:grab;touch-action:none;flex:none}
-    .grab::before{content:"";width:38px;height:4px;border-radius:99px;background:var(--faint);opacity:.6}
-    #timeline{left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);grid-template-columns:36px 30px 1fr 78px;gap:8px;padding:8px 10px}
+    #top-bar{
+      left:10px;right:10px;top:calc(env(safe-area-inset-top) + 10px);
+      display:flex;flex-direction:column;align-items:stretch;gap:7px;
+    }
+    #dateWrap{order:1;width:100%}
+    .date-pill{
+      width:100%;height:42px;border-radius:14px;padding:0 4px;
+      display:flex;align-items:center;justify-content:space-between;
+    }
+    .date-pill .nav{width:34px;height:34px;border-radius:10px;font-size:17px}
+    #dateBtn{flex:1;justify-content:center;height:34px;font-size:13.5px}
+    #calPop{
+      left:0;right:0;width:auto;top:calc(100% + 8px);
+      padding:14px 16px;border-radius:18px;
+    }
+    #calPop .cal .d{min-height:36px;border-radius:10px;font-size:12.5px}
+
+    #top-bar .seg{
+      order:2;
+      width:calc(100% - 88px);
+      height:38px;
+      display:grid;grid-template-columns:repeat(4,1fr);
+      padding:3px;border-radius:13px;gap:2px;
+    }
+    #top-bar .seg button{padding:0;font-size:11.5px;border-radius:10px}
+
+    #top-right{
+      top:calc(env(safe-area-inset-top) + 59px);
+      right:10px;bottom:auto;
+      flex-direction:row-reverse;gap:6px;
+    }
+    body.places #top-right{
+      top:calc(env(safe-area-inset-top) + 10px);
+    }
+    #top-right .icon-btn{width:38px;height:38px;border-radius:13px}
+    #top-right .menu{right:0;top:calc(100% + 8px);width:260px}
+
+    #mobScrim{
+      display:block;position:fixed;inset:0;z-index:18;
+      background:rgba(2,6,23,.48);opacity:0;pointer-events:none;
+      transition:opacity .24s ease;
+    }
+    body.mob-exp #mobScrim{opacity:1;pointer-events:auto}
+
+    #panel{
+      top:auto;left:0;right:0;
+      bottom:var(--tl, calc(56px + env(safe-area-inset-bottom)));
+      width:auto;height:auto;max-height:calc(74dvh - var(--tl, calc(56px + env(safe-area-inset-bottom))));
+      border-radius:22px 22px 0 0;
+      border-left:0;border-right:0;border-bottom:0;
+      box-shadow:0 -10px 32px -10px rgba(0,0,0,.45);
+      transition:height .28s cubic-bezier(.22,1,.36,1);
+      will-change:height;
+    }
+    body.mob-drag #panel{transition:none}
+    body.mob-drag #mobScrim{transition:none}
+    body:not(.day) #panel{
+      bottom:0;
+      max-height:76dvh;
+      padding-bottom:env(safe-area-inset-bottom);
+    }
+    .grab{display:none}
+
+    .mob-dock-bar{
+      display:flex;flex-direction:column;flex:none;
+      padding:7px 14px 10px;cursor:grab;touch-action:none;user-select:none;
+    }
+    .mob-handle{
+      width:36px;height:4px;border-radius:99px;background:var(--faint);opacity:.55;
+      margin:0 auto 8px;
+    }
+    .mob-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .mob-sum{min-width:0;flex:1}
+    .mob-metrics{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden}
+    .mob-pill{
+      display:inline-flex;align-items:center;gap:4px;
+      padding:4px 8px;border-radius:9px;
+      background:var(--inset);border:1px solid var(--line);
+      font-size:11.5px;font-weight:700;font-family:var(--mono);
+      letter-spacing:-.02em;white-space:nowrap;color:var(--ink);
+    }
+    .mob-pill i{width:6px;height:6px;border-radius:50%;flex:none}
+    .mob-pill small{font-family:inherit;font-weight:500;color:var(--muted);font-size:10.5px}
+    .mob-sub{display:none}
+    .mob-toggle{
+      flex:none;height:32px;padding:0 11px;border-radius:11px;
+      background:var(--chip);font-size:12px;font-weight:600;color:var(--ink);
+      display:inline-flex;align-items:center;gap:5px;
+    }
+    .mob-toggle svg{width:13px;height:13px;transition:transform .22s ease}
+    body.mob-exp .mob-toggle svg{transform:rotate(180deg)}
+
+    body:not(.mob-exp):not(.mob-drag) #panel .p-head,
+    body:not(.mob-exp):not(.mob-drag) #panel .p-body{display:none}
+    body.mob-exp #panel .p-head,
+    body.mob-drag #panel .p-head{padding:8px 16px 12px;touch-action:none}
+    body.mob-exp #panel .p-body,
+    body.mob-drag #panel .p-body{padding:12px 14px 14px}
+
+    #timeline{
+      left:0;right:0;bottom:0;
+      border-radius:0;border-left:0;border-right:0;border-bottom:0;
+      border-top:1px solid var(--line);
+      box-shadow:none;
+      padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+      grid-template-columns:36px 32px 1fr 72px;gap:8px;
+    }
     #play{width:36px;height:36px}
     #clock b{font-size:15px}
+    #clock span{font-size:10.5px}
     .maplibregl-ctrl-bottom-right{display:none}
   }
 </style>
@@ -330,6 +437,7 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
 <div id="map"></div>
 <div id="toast" class="glass"></div>
 <div id="empty"></div>
+<div id="mobScrim"></div>
 
 <!-- ZONE 1: TOP FLOATING NAVIGATION + POPOVER CALENDAR -->
 <div id="top-bar">
@@ -373,6 +481,19 @@ try{ const t=localStorage.getItem('traces-theme'); if(t==='light'||t==='dark') d
 <!-- ZONE 3: FOCUSED STORY SIDEBAR -->
 <aside id="panel" class="glass">
   <div class="grab" id="grab" title="Drag or tap to resize"></div>
+  <div class="mob-dock-bar" id="mobDockBar">
+    <div class="mob-handle"></div>
+    <div class="mob-row">
+      <div class="mob-sum">
+        <div class="mob-metrics" id="mobMetrics">—</div>
+        <div class="mob-sub" id="mobSub"></div>
+      </div>
+      <button class="mob-toggle" id="mobToggle">
+        <span id="mobToggleLbl">Stops</span>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>
+      </button>
+    </div>
+  </div>
   <div class="p-head">
     <div class="p-top">
       <div style="min-width:0">
@@ -526,7 +647,7 @@ function legLine(D,L){
 
 /* ---------- Map ---------- */
 const styleUrl = () => 'https://tiles.openfreemap.org/styles/'+mapName();
-const map = new maplibregl.Map({container:'map',style:styleUrl(),center:[10,30],zoom:1.5,attributionControl:{compact:true}});
+const map = new maplibregl.Map({container:'map',style:styleUrl(),center:[10,30],zoom:1.5,attributionControl:false});
 map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
 const closeAttrib=()=>document.querySelectorAll('.maplibregl-ctrl-attrib.maplibregl-compact-show').forEach(e=>{ e.classList.remove('maplibregl-compact-show'); e.removeAttribute('open'); });
 map.once('load',()=>{ closeAttrib(); setTimeout(closeAttrib,0); });
@@ -582,8 +703,9 @@ function fit(pts,anim=true){
   if(!pts||!pts.length) return;
   S.lastFit = pts;
   const b=new maplibregl.LngLatBounds(); pts.forEach(p=>b.extend([p.lon,p.lat]));
-  const below=narrow()?$('#panel').getBoundingClientRect().height+($('#timeline').hidden?20:90):0;
-  map.fitBounds(b,{padding:narrow()?{top:72,bottom:below+16,left:24,right:24}:{top:80,bottom:100,left:368,right:64},maxZoom:15.5,duration:anim?1100:0,essential:true});
+  const below=narrow()?((document.body.classList.contains('mob-exp')?64:$('#panel').getBoundingClientRect().height)+($('#timeline').hidden?10:$('#timeline').getBoundingClientRect().height)):0;
+  const topPad=narrow()?(S.mode==='places'?62:112):80;
+  map.fitBounds(b,{padding:narrow()?{top:topPad,bottom:below+20,left:24,right:24}:{top:80,bottom:100,left:368,right:64},maxZoom:15.5,duration:anim?1100:0,essential:true});
 }
 function clearMarkers(){ S.markers.forEach(m=>m.remove()); S.markers=[]; }
 
@@ -623,9 +745,30 @@ function openPopup(D,i){
 }
 
 /* ---------- Shared UI helpers ---------- */
+function updateMobSummary(rows){
+  const m = $('#mobMetrics'), sub = $('#mobSub'), lbl = $('#mobToggleLbl');
+  if(!m) return;
+  if(rows && rows.length){
+    const cols = ['var(--a)','var(--b)','var(--c)'];
+    m.innerHTML = rows.map(([v,l],i)=>{
+      const raw = String(l).toLowerCase();
+      const lbl = Number(v) === 1 && raw.endsWith('s') ? raw.slice(0,-1) : raw;
+      const unit = String(v).match(/[a-z]/i) ? '' : ` <small>${esc(lbl)}</small>`;
+      return `<span class="mob-pill" title="${esc(l)}"><i style="background:${cols[i]||'var(--faint)'}"></i>${esc(v)}${unit}</span>`;
+    }).join('');
+  } else {
+    m.innerHTML = `<span class="mob-pill"><i style="background:var(--c)"></i>${S.mode==='places' ? (S.allPlaces.length + ' places') : 'Traces'}</span>`;
+  }
+  const t = $('#title');
+  sub.textContent = t ? (t.firstChild ? t.firstChild.textContent : '') : '';
+  const open = document.body.classList.contains('mob-exp');
+  const def = S.mode==='day'?'Stops':S.mode==='week'?'Days':S.mode==='month'?'Details':'Places';
+  lbl.textContent = open ? 'Map' : def;
+}
 function stats(rows){
   $('#stats').hidden = !rows.length;
   $('#stats').innerHTML = rows.map(([v,l])=>`<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  updateMobSummary(rows);
 }
 function modeChips(legs){
   const by={}; legs.forEach(L=>{ by[L.mode]=(by[L.mode]||0)+L.dist; });
@@ -1326,6 +1469,7 @@ const ICON_PAUSE='<svg viewBox="0 0 16 16"><rect x="3" y="2.5" width="3.5" heigh
 function pause(){ S.playing=false; $('#play').innerHTML=ICON_PLAY; }
 function play(){
   if(!S.day||S.mode!=='day') return;
+  if(narrow()&&typeof setMobExp==='function') setMobExp(false);
   closePopup(); clearLeg();
   if(S.s>=1) S.s=0;
   S.playing=true; $('#play').innerHTML=ICON_PAUSE;
@@ -1336,7 +1480,7 @@ function play(){
 }
 function hideTrail(){ map.getSource('trail').setData(empty); map.setPaintProperty('legs','line-opacity',1); }
 function focusStay(D,i,popup){
-  const s=D.stays[i]; pause(); clearLeg();
+  const s=D.stays[i]; pause(); clearLeg(); if(narrow()&&typeof setMobExp==='function') setMobExp(false);
   seek(tToS(D,s.start+1),false); hideTrail();
   map.flyTo({center:[s.lon,s.lat],zoom:Math.max(map.getZoom(),15),duration:1000,essential:true});
   if(popup) openPopup(D,i);
@@ -1348,7 +1492,7 @@ function focusStay(D,i,popup){
   const scrub=e=>{ const D=S.day; if(!D) return; const r=bar.getBoundingClientRect();
     const t=D.ds+Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*86400;
     seek(tToS(D,Math.max(D.start,Math.min(D.end,t))),false); };
-  bar.addEventListener('pointerdown',e=>{ dragging=true; pause(); closePopup(); clearLeg(); bar.setPointerCapture(e.pointerId); scrub(e); });
+  bar.addEventListener('pointerdown',e=>{ dragging=true; pause(); closePopup(); clearLeg(); if(narrow()&&typeof setMobExp==='function') setMobExp(false); bar.setPointerCapture(e.pointerId); scrub(e); });
   bar.addEventListener('pointermove',e=>{ if(dragging) scrub(e); });
   bar.addEventListener('pointerup',()=>{ dragging=false; });
 })();
@@ -1418,7 +1562,7 @@ const store=(k,v)=>{ try{ v==='auto'?localStorage.removeItem(k):localStorage.set
 function applyTheme(){
   if(theme==='auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme=theme;
   $('#themeColor').content=dark.matches?'#0b1019':'#eef2f6';
-  $('#themeBtn').innerHTML=THEME_ICON[theme];
+  $('#themeBtn').innerHTML='<svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h14M3 10h14M3 14h14"/><circle cx="7" cy="6" r="1.8" fill="currentColor"/><circle cx="13" cy="10" r="1.8" fill="currentColor"/><circle cx="8" cy="14" r="1.8" fill="currentColor"/></svg>';
   renderMenu();
   if(styleUrl()===mapStyle) return;
   mapStyle=styleUrl(); map.setStyle(mapStyle,{diff:false});
@@ -1438,22 +1582,110 @@ document.addEventListener('click',()=>{ $('#menu').hidden=true; $('#calPop').hid
 sysDark.addEventListener('change',()=>{ if(theme==='auto') applyTheme(); });
 applyTheme();
 
-// Mobile bottom sheet drag
+// Smooth live-tracking mobile bottom sheet (slide up/down 1:1 with finger, velocity snap, or tap)
+let setMobExp = () => {};
 (()=>{
-  const panel=$('#panel'), grab=$('#grab'), root=document.documentElement;
-  const snaps=()=>[140, Math.round(innerHeight*.44), Math.round(innerHeight - 150)];
-  let idx=1, y0=0, h0=0, moved=false;
-  const set=h=>root.style.setProperty('--sheet',h+'px');
-  const sizeTl=()=>root.style.setProperty('--tl',($('#timeline').offsetHeight||68)+'px');
-  addEventListener('resize',()=>{ sizeTl(); if(narrow()) set(snaps()[idx]); }); sizeTl();
-  grab.addEventListener('pointerdown',e=>{ if(!narrow()) return; y0=e.clientY; h0=panel.getBoundingClientRect().height; moved=false; panel.classList.add('dragging'); grab.setPointerCapture(e.pointerId); });
-  grab.addEventListener('pointermove',e=>{ if(!panel.classList.contains('dragging')) return; const dy=y0-e.clientY; if(Math.abs(dy)>6) moved=true; set(Math.max(110,Math.min(snaps()[2],h0+dy))); });
-  grab.addEventListener('pointerup',()=>{
-    if(!panel.classList.contains('dragging')) return; panel.classList.remove('dragging');
-    const s=snaps(), h=panel.getBoundingClientRect().height;
-    idx=moved?s.reduce((b,v,i)=>Math.abs(v-h)<Math.abs(s[b]-h)?i:b,0):(idx+1)%3;
-    set(s[idx]);
+  const panel=$('#panel'), bar=$('#mobDockBar'), pHead=panel.querySelector('.p-head'), scrim=$('#mobScrim'), tl=$('#timeline'), root=document.documentElement;
+  const tlH=()=>tl.hidden?0:Math.ceil(tl.getBoundingClientRect().height);
+  const minH=()=>Math.ceil(bar.getBoundingClientRect().height) || 56;
+  const maxH=()=>Math.round(innerHeight * (S.mode==='day'?0.74:0.76) - (S.mode==='day'?tlH():0));
+  const sizeTl=()=>{
+    const h = tlH();
+    if(h || tl.hidden) root.style.setProperty('--tl', h+'px');
+  };
+  if(window.ResizeObserver) new ResizeObserver(sizeTl).observe(tl);
+
+  setMobExp = (exp, animate=true) => {
+    const open = !!exp;
+    const targetH = open ? maxH() : minH();
+    document.body.classList.remove('mob-drag');
+    scrim.style.opacity = '';
+    if(!narrow()){
+      document.body.classList.remove('mob-exp');
+      panel.style.height = '';
+      return;
+    }
+    if(animate){
+      const curH = panel.getBoundingClientRect().height;
+      if(open) document.body.classList.add('mob-exp');
+      panel.style.height = curH + 'px';
+      panel.offsetHeight; // force layout for smooth spring
+      panel.style.height = targetH + 'px';
+      const done = ()=>{
+        panel.removeEventListener('transitionend', done);
+        if(!open) document.body.classList.remove('mob-exp');
+        panel.style.height = open ? targetH + 'px' : '';
+      };
+      panel.addEventListener('transitionend', done);
+      setTimeout(done, 320);
+    } else {
+      document.body.classList.toggle('mob-exp', open);
+      panel.style.height = open ? targetH + 'px' : '';
+    }
+    const lbl = $('#mobToggleLbl');
+    if(lbl){
+      const def = S.mode==='day'?'Stops':S.mode==='week'?'Days':S.mode==='month'?'Details':'Places';
+      lbl.textContent = open ? 'Map' : def;
+    }
+    requestAnimationFrame(sizeTl);
+  };
+
+  addEventListener('resize',()=>{ sizeTl(); if(!narrow()) setMobExp(false, false); else if(document.body.classList.contains('mob-exp')) panel.style.height = maxH() + 'px'; });
+  addEventListener('load', sizeTl);
+  requestAnimationFrame(sizeTl);
+  setTimeout(sizeTl, 250);
+
+  let y0=0, h0=0, lastY=0, lastT=0, vy=0, moved=false, active=false, lo=56, hi=420;
+  const startDrag = (el, e) => {
+    if(!narrow() || e.target.closest('button,input,select,a')) return;
+    active = true; moved = false;
+    y0 = lastY = e.clientY; lastT = performance.now(); vy = 0;
+    lo = minH(); hi = maxH();
+    h0 = panel.getBoundingClientRect().height;
+    el.setPointerCapture(e.pointerId);
+  };
+  const moveDrag = (el, e) => {
+    if(!active) return;
+    const now = performance.now(), dy = y0 - e.clientY;
+    if(!moved && Math.abs(dy) > 5){
+      moved = true;
+      document.body.classList.add('mob-drag');
+      panel.style.height = h0 + 'px';
+    }
+    if(!moved) return;
+    const dt = Math.max(1, now - lastT);
+    vy = (lastY - e.clientY) / dt; // positive = sliding up
+    lastY = e.clientY; lastT = now;
+    const raw = h0 + dy;
+    const nh = raw < lo ? lo - (lo - raw)*0.2 : raw > hi ? hi + (raw - hi)*0.18 : raw;
+    panel.style.height = nh + 'px';
+    const p = Math.max(0, Math.min(1, (nh - lo) / Math.max(1, hi - lo)));
+    scrim.style.opacity = p.toFixed(3);
+  };
+  const endDrag = (el, e) => {
+    if(!active) return;
+    active = false;
+    try{ el.releasePointerCapture(e.pointerId); }catch(_){}
+    if(!moved){
+      if(el === bar) setMobExp(!document.body.classList.contains('mob-exp'));
+      return;
+    }
+    const curH = panel.getBoundingClientRect().height;
+    const progress = (curH - lo) / Math.max(1, hi - lo);
+    const open = vy > 0.35 ? true : vy < -0.35 ? false : progress > 0.38;
+    setMobExp(open, true);
+  };
+
+  [bar, pHead].forEach(el => {
+    if(!el) return;
+    el.addEventListener('pointerdown', e => startDrag(el, e));
+    el.addEventListener('pointermove', e => moveDrag(el, e));
+    el.addEventListener('pointerup', e => endDrag(el, e));
+    el.addEventListener('pointercancel', e => endDrag(el, e));
   });
+
+  $('#mobToggle').onclick = () => setMobExp(!document.body.classList.contains('mob-exp'));
+  scrim.onclick = () => setMobExp(false);
 })();
 
 $('#play').innerHTML=ICON_PLAY;
